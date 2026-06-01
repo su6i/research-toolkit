@@ -125,6 +125,29 @@ async def main():
     research_parser.add_argument("--story", default="",
                                  help="Candidate's genuine narrative/motivation (overrides profile for email tone)")
     
+    # 1c. DISCOVER — find potential supervisors by topic keywords
+    discover_parser = subparsers.add_parser(
+        "discover",
+        help="Discover potential PhD supervisors by topic keywords (ArXiv + DBLP)"
+    )
+    discover_parser.add_argument("--keywords", nargs="+", required=True,
+                                 help="Topic keywords (e.g. MARL portfolio optimization sentiment)")
+    discover_parser.add_argument("--sources", nargs="+", choices=["arxiv", "dblp"],
+                                 default=["arxiv", "dblp"],
+                                 help="Sources to search (default: arxiv dblp)")
+    discover_parser.add_argument("--since-year", type=int, default=2022,
+                                 help="Include papers since this year (default: 2022)")
+    discover_parser.add_argument("--min-papers", type=int, default=2,
+                                 help="Minimum topic-relevant papers per author (default: 2)")
+    discover_parser.add_argument("--top", type=int, default=10,
+                                 help="Number of top candidates to show (default: 10)")
+    discover_parser.add_argument("--profile", default="",
+                                 help="Path to candidate profile markdown (enables LLM scoring)")
+    discover_parser.add_argument("--categories", nargs="+",
+                                 help="ArXiv category filter (e.g. cs.LG q-fin.CP)")
+    discover_parser.add_argument("--save", default="",
+                                 help="Save results to JSON file at this path")
+
     # 2. IDEA
     idea_parser = subparsers.add_parser("idea", help="Generate ideas from GitHub/YouTube/arXiv/Reddit/ProductHunt/IndieHackers")
     idea_parser.add_argument("--keywords", nargs="+", help="Keywords to search across all sources")
@@ -182,6 +205,11 @@ async def main():
 
         elif args.command == "research":
             await run_research(args)
+            if cli_mode: break
+            args.command = None
+
+        elif args.command == "discover":
+            await run_discover(args)
             if cli_mode: break
             args.command = None
 
@@ -315,6 +343,85 @@ async def run_research(args):
                 f.write(f"Subject: {result.get('email_subject', '')}\n\n")
                 f.write(result["email_body"])
             print(f"💾 Saved to {out_path}")
+
+
+async def run_discover(args):
+    """Discover potential PhD supervisors by topic keywords."""
+    import json as _json
+    from src.modules.professor_scout.discover_pipeline import DiscoverPipeline
+    from src.modules.professor_scout.research_pipeline import load_profile
+
+    profile_path = getattr(args, "profile", "") or \
+        os.path.expanduser("~/@-Amir/Apply/2026-2027/context/search_profile.md")
+    candidate_profile = load_profile(profile_path)
+    if not candidate_profile:
+        print("⚠️  No candidate profile loaded — results will be ranked by paper count only.")
+
+    pipeline = DiscoverPipeline()
+    result = await pipeline.run(
+        keywords=args.keywords,
+        sources=getattr(args, "sources", ["arxiv", "dblp"]),
+        since_year=getattr(args, "since_year", 2022),
+        min_papers=getattr(args, "min_papers", 2),
+        top_n=getattr(args, "top", 10),
+        candidate_profile=candidate_profile,
+        categories=getattr(args, "categories", None),
+    )
+
+    _print_discover_result(result)
+
+    save_path = getattr(args, "save", "")
+    if save_path:
+        with open(save_path, "w") as f:
+            _json.dump(result, f, ensure_ascii=False, indent=2)
+        print(f"\n💾 Results saved to {save_path}")
+
+
+def _print_discover_result(result: dict):
+    keywords = " + ".join(result.get("keywords", []))
+    arxiv_n = result["papers_found"]["arxiv"]
+    dblp_n  = result["papers_found"]["dblp"]
+    ranked  = result.get("ranked", [])
+
+    print(f"\n{'='*60}")
+    print(f"  DISCOVER — {keywords}")
+    print(f"{'='*60}")
+    print(f"  ArXiv: {arxiv_n} papers | DBLP: {dblp_n} papers")
+    print(f"  Unique authors found: {result['authors_found']}")
+    print(f"  Top {len(ranked)} candidates:\n")
+
+    if not ranked:
+        print("  (no candidates found — try --min-papers 1 or broader keywords)")
+        return
+
+    bar_chars = "█▊▌▎"
+
+    for i, c in enumerate(ranked, 1):
+        score  = c.get("score", 0.0)
+        bar_w  = int(score * 20)
+        bar    = "█" * bar_w + "░" * (20 - bar_w)
+        name   = c["name"]
+        affil  = c.get("affiliation") or "institution unknown"
+        why    = c.get("why", "")
+        n_pap  = c.get("papers_count", 0)
+        years  = c.get("years", [])
+        yr_rng = f"{min(years)}–{max(years)}" if years else "?"
+        srcs   = "/".join(c.get("sources", []))
+
+        print(f"  {i:2}. {name}")
+        print(f"      {affil}")
+        print(f"      [{bar}] {score:.2f}  |  {n_pap} papers ({yr_rng})  [{srcs}]")
+        if why:
+            print(f"      → {why}")
+        titles = c.get("paper_titles", [])[:3]
+        for t in titles:
+            print(f"        • {t[:75]}")
+        print()
+
+    print(f"{'='*60}")
+    note = result.get("note", "")
+    if note:
+        print(f"  ℹ️  {note}")
 
 
 async def run_list(args, config):
