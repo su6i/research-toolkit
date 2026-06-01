@@ -16,7 +16,7 @@
   <a href="/batch"    {% if active == 'batch'    %}class="active"{% endif %}>Batch</a>
   <a href="/clips"    {% if active == 'clips'    %}class="active"{% endif %}>Clips</a>
   <div id="token-counter" style="margin-left:auto;display:flex;align-items:center;gap:.5rem;font-size:.8rem;color:#64748b">
-    <span id="tc-badge" style="display:none;align-items:center;gap:.4rem;background:#fef3c7;border:1px solid #fcd34d;padding:.2rem .6rem;border-radius:12px;cursor:pointer" onclick="toggleTokenDetail()" title="Click for details">
+    <span id="tc-badge" style="display:flex;align-items:center;gap:.4rem;background:#f1f5f9;border:1px solid #e2e8f0;padding:.2rem .6rem;border-radius:12px;cursor:pointer;color:#94a3b8" onclick="toggleTokenDetail()" title="Click for details">
       💰 <span id="tc-tokens">0</span> tokens · <span id="tc-cost">$0.0000</span>
     </span>
     <div id="tc-detail" style="display:none;position:absolute;top:3rem;right:1rem;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:1rem;min-width:260px;box-shadow:0 4px 16px rgba(0,0,0,.1);z-index:100">
@@ -60,10 +60,18 @@ async function fetchTokens() {
   try {
     const r = await fetch('/api/tokens');
     const d = await r.json();
-    if (d.calls === 0) return;
-    document.getElementById('tc-badge').style.display = 'flex';
+    const badge = document.getElementById('tc-badge');
     document.getElementById('tc-tokens').textContent = d.total_tokens.toLocaleString();
     document.getElementById('tc-cost').textContent = d.cost_display;
+    if (d.calls > 0) {
+      badge.style.background = '#fef3c7';
+      badge.style.borderColor = '#fcd34d';
+      badge.style.color = '#92400e';
+    } else {
+      badge.style.background = '#f1f5f9';
+      badge.style.borderColor = '#e2e8f0';
+      badge.style.color = '#94a3b8';
+    }
     document.getElementById('tc-calls').textContent = `${d.calls} LLM call${d.calls !== 1 ? 's' : ''}`;
     // Breakdown
     const lines = Object.entries(d.by_model).map(([m, v]) =>

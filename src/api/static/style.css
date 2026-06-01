@@ -178,3 +178,19 @@ textarea { resize: vertical; min-height: 80px; }
 .mt1 { margin-top: .5rem; }
 .mt2 { margin-top: 1rem; }
 .flex-end { display: flex; justify-content: flex-end; gap: .5rem; }
+
+/* ── ranking mode toggle ── */
+.rank-pill {
+  display: inline-block;
+  padding: .3rem .9rem;
+  border-radius: 20px;
+  border: 1.5px solid #e2e8f0;
+  font-size: .85rem;
+  background: #fff;
+  color: #475569;
+  transition: background .15s, color .15s, border-color .15s;
+  user-select: none;
+}
+.rank-pill small { font-size: .72rem; opacity: .65; margin-left: .2rem; }
+.rank-pill.rank-active { background: #1e40af; color: #fff; border-color: #1e40af; }
+.rank-pill.rank-active small { opacity: .8; }

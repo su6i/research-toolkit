@@ -114,7 +114,7 @@ async def discover(
         ranked = None
         cache_info = None
 
-        if not force:
+        if not force and ranking != "llm":
             cached = search_cache.get(keywords, src_list, since_year)
             if cached:
                 ranked = cached["ranked"]

@@ -60,23 +60,23 @@
         </div>
         <div class="form-full">
           <label>Ranking mode</label>
-          <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-            <label style="cursor:pointer">
-              <input type="radio" name="ranking" value="bm25" {% if ranking == 'bm25' %}checked{% endif %}>
-              <span style="padding:.3rem .8rem;border-radius:20px;border:1px solid #e2e8f0;font-size:.85rem;background:{% if ranking == 'bm25' %}#1e40af;color:#fff{% else %}#fff{% endif %}">
-                ⚡ BM25 <span style="font-size:.72rem;opacity:.7">keyword match</span>
+          <div style="display:flex;gap:.5rem;flex-wrap:wrap" id="ranking-group">
+            <label class="rank-opt" data-val="bm25" style="cursor:pointer">
+              <input type="radio" name="ranking" value="bm25" {% if ranking == 'bm25' %}checked{% endif %} style="display:none">
+              <span class="rank-pill {% if ranking == 'bm25' %}rank-active{% endif %}">
+                ⚡ BM25 <small>keyword match</small>
               </span>
             </label>
-            <label style="cursor:pointer">
-              <input type="radio" name="ranking" value="semantic" {% if ranking == 'semantic' %}checked{% endif %}>
-              <span style="padding:.3rem .8rem;border-radius:20px;border:1px solid #e2e8f0;font-size:.85rem;background:{% if ranking == 'semantic' %}#1e40af;color:#fff{% else %}#fff{% endif %}">
-                🧠 Semantic <span style="font-size:.72rem;opacity:.7">vector similarity · local</span>
+            <label class="rank-opt" data-val="semantic" style="cursor:pointer">
+              <input type="radio" name="ranking" value="semantic" {% if ranking == 'semantic' %}checked{% endif %} style="display:none">
+              <span class="rank-pill {% if ranking == 'semantic' %}rank-active{% endif %}">
+                🧠 Semantic <small>local · no tokens</small>
               </span>
             </label>
-            <label style="cursor:pointer">
-              <input type="radio" name="ranking" value="llm" {% if ranking == 'llm' %}checked{% endif %}>
-              <span style="padding:.3rem .8rem;border-radius:20px;border:1px solid #e2e8f0;font-size:.85rem;background:{% if ranking == 'llm' %}#1e40af;color:#fff{% else %}#fff{% endif %}">
-                💰 LLM <span style="font-size:.72rem;opacity:.7">DeepSeek · costs tokens</span>
+            <label class="rank-opt" data-val="llm" style="cursor:pointer">
+              <input type="radio" name="ranking" value="llm" {% if ranking == 'llm' %}checked{% endif %} style="display:none">
+              <span class="rank-pill {% if ranking == 'llm' %}rank-active{% endif %}">
+                💰 LLM <small>DeepSeek · costs tokens</small>
               </span>
             </label>
           </div>
@@ -169,6 +169,15 @@
 </div>
 
 <script>
+// Ranking pill toggle
+document.querySelectorAll('.rank-opt').forEach(label => {
+  label.addEventListener('click', () => {
+    document.querySelectorAll('.rank-pill').forEach(p => p.classList.remove('rank-active'));
+    label.querySelector('.rank-pill').classList.add('rank-active');
+    label.querySelector('input').checked = true;
+  });
+});
+
 async function uploadCV(input) {
   const file = input.files[0];
   if (!file) return;
