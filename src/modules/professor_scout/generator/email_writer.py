@@ -1,116 +1,110 @@
 """
-Email writer — generates a targeted cold email to a PhD supervisor using:
-  - professor data (name, gender, institution, research areas)
-  - overlap analysis (papers_to_cite, overlap_summary, recommended_angle)
-  - candidate profile
+Email writer — generates a human-sounding cold email to a PhD supervisor.
 
-Rules enforced (from professor-research-protocol.md):
-  - Correct salutation: Monsieur/Madame + NOM DE FAMILLE
-  - Exactly 3 paragraphs: hook | overlap+projects | closing+attachments
-  - No "Objet:" in body
-  - Email signature: sushiant60@gmail.com, Master Informatique
-  - At least 1 specific paper cited with title + venue + year
-  - Cold email: CV + relevés only (no proposal unless advertised position)
+Core principle: the email should read like a person who genuinely read a paper,
+found a specific gap, and has a concrete research direction that fills it.
+It should NOT read like a compressed CV or a list of achievements.
+
+Anti-patterns (enforced in prompt):
+- "I am writing to express my strong interest in..."
+- Stacking statistics: "processed 18,000+ records achieving 500% speed"
+- "Your work inspired me" (generic)
+- Mentioning projects by name without explaining the research insight
+- More than 1-2 concrete numbers (one is enough to establish credibility)
+
+Structure (3 short paragraphs, 200-260 words total):
+  P1: Open with the gap, not with yourself
+  P2: Connect your direction to the gap — one concrete example from your work
+  P3: Practical closing (funding, attachments)
 """
 import asyncio
-from typing import Dict
+from typing import Dict, List
 
 from src.core.ai_handler import AIHandler
 
 
-SYSTEM_PROMPT = """You are an expert at writing cold emails to PhD supervisors.
-Write in formal academic French (or English if specified). Output ONLY the email body text.
-No subject line. No JSON. No markdown headers. Just the email body starting with the salutation."""
+SYSTEM_PROMPT_FR = """Tu es un expert en rédaction de cold emails pour candidatures PhD.
+Tu écris en français académique formel mais naturel — comme un chercheur, pas un robot.
+Le résultat doit sonner comme une vraie personne qui a lu un vrai papier.
+Réponds UNIQUEMENT avec le corps de l'email. Pas de JSON. Pas de balises markdown."""
 
-EMAIL_PROMPT_FR = """## Contexte
+SYSTEM_PROMPT_EN = """You are an expert at writing cold PhD application emails.
+You write in formal but natural academic English — like a researcher, not a chatbot.
+The result must sound like a real person who read a real paper and has a genuine question.
+Output ONLY the email body. No JSON. No markdown headers."""
 
-Candidat : Amir SHIRALI POUR
-Diplôme : Master Informatique — Université de Montpellier (2024–2025)
-Email signature : sushiant60@gmail.com | linkedin.com/in/su6i | Grenoble, mobile en France
+EMAIL_PROMPT_FR = """## Données
 
-Superviseur cible :
-- Nom : {professor_name}
-- Salutation : {salutation}
-- Institution : {institution}
-- Programme / contexte : {context}
+Candidat : Amir SHIRALI POUR — Master Informatique, Université de Montpellier (2024–2025)
+Email : sushiant60@gmail.com | LinkedIn : linkedin.com/in/su6i | Grenoble, mobile en France
 
-## Travaux du superviseur à citer (OBLIGATOIRE — cite au moins 1 avec titre exact + venue + année) :
-{papers_to_cite}
+Superviseur : {salutation} — {institution}
 
-## Résumé du chevauchement thématique :
-{overlap_summary}
+## Le gap identifié dans les travaux du superviseur
+{research_gap}
 
-## Angle recommandé :
-{recommended_angle}
+## L'angle d'accroche (commence avec cette idée, reformule naturellement) :
+{email_angle}
 
-## Profil du candidat (points clés à valoriser) :
-{candidate_highlights}
+## Papers à citer (obligatoire — titre exact + venue + année) :
+{papers_block}
+
+## Histoire vraie du candidat (à utiliser pour rendre l'email humain) :
+{candidate_story}
 
 ## Règles STRICTES :
-1. Commence directement par "{salutation}," — jamais par "Objet:"
-2. Exactement 3 paragraphes :
-   - P1 : accroche (programme/labo + thème en 1-2 phrases)
-   - P2 : connexion théorique (citer ≥1 paper précis avec titre+venue+année) + réalisations concrètes du candidat
-   - P3 : conclusion (financement CIFRE/ANR, pièces jointes : CV + relevés)
-3. Signature : "Amir SHIRALI POUR\\nMaster Informatique — Université de Montpellier\\nsushiant60@gmail.com | linkedin.com/in/su6i\\nGrenoble, mobile en France"
-4. Longueur totale : 200-280 mots
-5. Ne répète JAMAIS le sujet dans le corps
-6. Pièces jointes mentionnées : CV + relevés de notes uniquement (pas de proposal)
+1. Commence directement par "{salutation}," — JAMAIS par "Je me permets de vous écrire"
+2. P1 : ouvre avec le gap ou la question de recherche — pas avec "je candidate"
+3. P2 : connecte la direction du candidat au gap — UN seul exemple concret, pas de liste
+4. P3 : clôture pratique — financement, pièces jointes (CV + relevés)
+5. 200-260 mots maximum
+6. Signature : "Amir SHIRALI POUR\\nMaster Informatique — Université de Montpellier\\nsushiant60@gmail.com | linkedin.com/in/su6i\\nGrenoble, mobile en France"
+7. INTERDIT : "je me permets", "je suis passionné", "vos travaux m'ont inspiré", listes de chiffres
+8. Citer AU MOINS un paper avec titre exact entre guillemets + venue + année
 
-Écris maintenant l'email complet."""
+Écris l'email maintenant."""
 
-EMAIL_PROMPT_EN = """## Context
+EMAIL_PROMPT_EN = """## Data
 
-Candidate: Amir SHIRALI POUR
-Degree: Master's in Computer Science — University of Montpellier (2024–2025)
-Email signature: sushiant60@gmail.com | linkedin.com/in/su6i | Grenoble, France
+Candidate: Amir SHIRALI POUR — Master in Computer Science, University of Montpellier (2024–2025)
+Email: sushiant60@gmail.com | LinkedIn: linkedin.com/in/su6i | Grenoble, France (mobile)
 
-Target supervisor:
-- Name: {professor_name}
-- Salutation: {salutation}
-- Institution: {institution}
-- Programme / context: {context}
+Supervisor: {salutation} — {institution}
 
-## Supervisor's works to cite (MANDATORY — cite at least 1 with exact title + venue + year):
-{papers_to_cite}
+## The gap identified in the supervisor's work:
+{research_gap}
 
-## Thematic overlap summary:
-{overlap_summary}
+## Opening angle (start with this idea, rephrase naturally):
+{email_angle}
 
-## Recommended angle:
-{recommended_angle}
+## Papers to cite (mandatory — exact title + venue + year):
+{papers_block}
 
-## Candidate profile highlights:
-{candidate_highlights}
+## Candidate's genuine story (use this to make the email sound human):
+{candidate_story}
 
 ## STRICT RULES:
-1. Start directly with "{salutation}," — never with "Subject:"
-2. Exactly 3 paragraphs:
-   - P1: hook (programme/lab + thesis theme in 1-2 sentences)
-   - P2: theoretical connection (cite ≥1 paper with exact title+venue+year) + candidate's concrete results
-   - P3: closing (CIFRE/ANR funding, attachments: CV + transcripts)
-3. Signature: "Amir SHIRALI POUR\\nMaster in Computer Science — University of Montpellier\\nsushiant60@gmail.com | linkedin.com/in/su6i\\nGrenoble, France"
-4. Total length: 200-280 words
-5. Never repeat the subject in the body
-6. Attachments mentioned: CV + transcripts only (no proposal)
+1. Start directly with "{salutation}," — NEVER with "I am writing to express my interest"
+2. P1: open with the research gap or question — not with "I am applying"
+3. P2: connect candidate's direction to the gap — ONE concrete example, no lists
+4. P3: practical closing — funding, attachments (CV + transcripts)
+5. 200-260 words maximum
+6. Signature: "Amir SHIRALI POUR\\nMaster in Computer Science — University of Montpellier\\nsushiant60@gmail.com | linkedin.com/in/su6i\\nGrenoble, France (mobile)"
+7. FORBIDDEN: "I am passionate about", "your work inspired me", stacking statistics,
+   listing project names without explaining the research insight
+8. Cite AT LEAST one paper with exact title in quotes + venue + year
 
-Write the complete email now."""
+Write the email now."""
 
 
-def _format_papers_for_prompt(papers_to_cite: list) -> str:
+def _format_papers(papers: List[Dict]) -> str:
     lines = []
-    for p in papers_to_cite:
-        line = f"- \"{p['title']}\" — {p.get('venue', 'arXiv')}, {p.get('year', '')}"
-        if p.get("why_relevant"):
-            line += f"\n  → {p['why_relevant']}"
+    for p in papers:
+        line = f'"{p["title"]}" — {p.get("venue", "arXiv")}, {p.get("year", "")}'
+        if p.get("open_question"):
+            line += f'\n  Gap: {p["open_question"]}'
         lines.append(line)
     return "\n".join(lines)
-
-
-def _candidate_highlights(profile: str) -> str:
-    """Extract a short summary of key highlights from the full profile."""
-    # Return first 800 chars — enough for the LLM to work with
-    return profile[:800]
 
 
 async def generate_email(
@@ -118,72 +112,78 @@ async def generate_email(
     salutation: str,
     institution: str,
     context: str,
-    papers_to_cite: list,
-    overlap_summary: str,
-    recommended_angle: str,
+    papers_to_cite: List[Dict],
+    research_gap: str,
+    email_angle: str,
     candidate_profile: str,
+    candidate_story: str = "",
     lang: str = "fr",
     ai: AIHandler = None,
 ) -> str:
-    """
-    Generates a targeted cold email body.
-    Returns the email body as a plain string.
-    """
     if ai is None:
         ai = AIHandler()
 
+    # Use story if provided, otherwise extract from profile
+    story = candidate_story or candidate_profile[:600]
+
     template = EMAIL_PROMPT_FR if lang == "fr" else EMAIL_PROMPT_EN
+    system = SYSTEM_PROMPT_FR if lang == "fr" else SYSTEM_PROMPT_EN
 
     prompt = template.format(
-        professor_name=professor_name,
         salutation=salutation,
         institution=institution,
-        context=context,
-        papers_to_cite=_format_papers_for_prompt(papers_to_cite),
-        overlap_summary=overlap_summary,
-        recommended_angle=recommended_angle,
-        candidate_highlights=_candidate_highlights(candidate_profile),
+        research_gap=research_gap,
+        email_angle=email_angle,
+        papers_block=_format_papers(papers_to_cite),
+        candidate_story=story,
     )
 
-    body = await ai.generate_response(prompt, system_instruction=SYSTEM_PROMPT)
+    body = await ai.generate_response(prompt, system_instruction=system)
     return body.strip()
 
 
-def validate_email(body: str, salutation: str) -> list[str]:
-    """
-    Runs the pre-send checklist from the protocol.
-    Returns list of issues found (empty = all good).
-    """
+def _build_subject(professor_name: str, context: str, lang: str, research_gap: str) -> str:
+    """Build a short, non-generic subject line."""
+    last = professor_name.strip().split()[-1]
+    if lang == "fr":
+        return f"Candidature thèse PhD — {context or 'IA & Finance'} — Amir SHIRALI POUR"
+    else:
+        return f"PhD application — {context or 'AI & Finance'} — Amir SHIRALI POUR"
+
+
+def validate_email(body: str, salutation: str) -> List[str]:
     issues = []
 
     if not body.strip().startswith(salutation):
-        issues.append(f"❌ Email ne commence pas par '{salutation}'")
+        issues.append(f"❌ Ne commence pas par '{salutation}'")
 
-    if "Objet" in body[:50] or "Subject" in body[:50]:
-        issues.append("❌ 'Objet:' ou 'Subject:' dans le corps")
-
-    if "M2 Informatique" in body or "M2 en Informatique" in body:
-        issues.append("❌ Utilise 'M2 Informatique' → doit être 'Master Informatique'")
+    forbidden = [
+        ("je me permets", "opening trop formel/robotique"),
+        ("I am writing to express", "opening robotique"),
+        ("vos travaux m'ont inspiré", "générique"),
+        ("your work inspired me", "générique"),
+        ("je suis passionné", "générique"),
+        ("I am passionate", "générique"),
+        ("M2 Informatique", "utiliser 'Master Informatique'"),
+        ("emasalari@gmail.com", "mauvais email — utiliser sushiant60@gmail.com"),
+        ("Madame, Monsieur", "salutation générique"),
+    ]
+    for phrase, reason in forbidden:
+        if phrase.lower() in body.lower():
+            issues.append(f"❌ '{phrase}' trouvé — {reason}")
 
     if "sushiant60@gmail.com" not in body:
-        issues.append("❌ Email signature manquante ou mauvais email (doit être sushiant60@gmail.com)")
+        issues.append("❌ Signature email manquante (sushiant60@gmail.com)")
 
-    if "emasalari@gmail.com" in body:
-        issues.append("❌ emasalari@gmail.com trouvé — utiliser sushiant60@gmail.com")
-
-    if "Madame, Monsieur" in body:
-        issues.append("❌ Salutation générique 'Madame, Monsieur' — utiliser le nom précis")
-
-    # Check at least one year cited (heuristic for specific paper citation)
     import re
     years = re.findall(r'\b(202[0-9]|201[5-9])\b', body)
     if not years:
-        issues.append("⚠️  Aucune année détectée — un paper précis doit être cité avec son année")
+        issues.append("⚠️  Aucun paper cité avec année")
 
-    word_count = len(body.split())
-    if word_count < 150:
-        issues.append(f"⚠️  Email trop court ({word_count} mots) — viser 200-280")
-    elif word_count > 350:
-        issues.append(f"⚠️  Email trop long ({word_count} mots) — viser 200-280")
+    words = len(body.split())
+    if words < 150:
+        issues.append(f"⚠️  Trop court ({words} mots)")
+    elif words > 320:
+        issues.append(f"⚠️  Trop long ({words} mots) — viser 200-260")
 
     return issues

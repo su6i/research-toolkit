@@ -122,6 +122,8 @@ async def main():
                                  help="Position ID in tracking.json to update")
     research_parser.add_argument("--scholar-url", default="",
                                  help="Google Scholar or personal page URL (fallback for non-CS professors)")
+    research_parser.add_argument("--story", default="",
+                                 help="Candidate's genuine narrative/motivation (overrides profile for email tone)")
     
     # 2. IDEA
     idea_parser = subparsers.add_parser("idea", help="Generate ideas from GitHub/YouTube/arXiv/Reddit/ProductHunt/IndieHackers")
@@ -293,6 +295,7 @@ async def run_research(args):
         context=getattr(args, "context", ""),
         candidate_profile=candidate_profile,
         lang=getattr(args, "lang", "fr"),
+        candidate_story=getattr(args, "story", ""),
         since_year=getattr(args, "since_year", 2021),
         scholar_url=getattr(args, "scholar_url", ""),
         tracking_json_path=getattr(args, "tracking", "") or None,

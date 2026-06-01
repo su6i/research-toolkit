@@ -2,7 +2,11 @@
 Overlap analyzer — uses LLM to find research overlaps between a professor's
 recent papers and the candidate's profile.
 
-Output schema (mirrors tracking.json supervisor.overlap_with_amir):
+Key principle: extract the specific finding AND the open question / limitation
+in each paper, so the email can open a genuine intellectual dialogue rather
+than just listing "your work inspired me."
+
+Output schema:
 {
   "papers_to_cite": [
     {
@@ -10,12 +14,14 @@ Output schema (mirrors tracking.json supervisor.overlap_with_amir):
       "venue": "...",
       "year": 2024,
       "url": "...",
-      "why_relevant": "1-2 sentence explanation of the connection"
+      "key_finding": "what the paper actually showed (1 sentence)",
+      "open_question": "what it did NOT solve / left open (1 sentence)",
+      "why_relevant": "how the candidate's direction connects to this gap (1-2 sentences)"
     }
   ],
-  "overlap_summary": "2-3 sentence narrative for the email paragraph",
+  "research_gap": "the specific gap that bridges professor's work and candidate's thesis (2-3 sentences)",
   "connection_strength": "direct|transverse|bibliographic",
-  "recommended_angle": "specific framing for the email"
+  "email_angle": "concrete framing for the email opening — NOT generic, must reference the gap"
 }
 """
 import json
@@ -25,41 +31,55 @@ from typing import List, Dict
 from src.core.ai_handler import AIHandler
 
 
-SYSTEM_PROMPT = """You are a PhD application strategist specializing in AI and machine learning.
-Your task: analyze a professor's recent publications and identify specific papers that overlap
-with the candidate's research profile. Output ONLY valid JSON. No markdown code blocks."""
+SYSTEM_PROMPT = """You are a PhD application strategist. Your job is to find the specific
+intellectual gap between what a professor's paper showed and what still needs to be solved —
+and then articulate precisely how the candidate's research direction addresses that gap.
+
+Be concrete and technical. Avoid phrases like "your work inspired me" or "I am passionate about."
+Output ONLY valid JSON. No markdown."""
 
 OVERLAP_PROMPT = """## Professor: {professor_name} ({institution})
 
 ## Professor's Recent Papers (last 5 years):
 {papers_block}
 
-## Candidate Profile:
+## Candidate's Research Direction & Background:
 {profile}
 
 ## Task:
-Identify 2-3 papers from the professor's list that have the strongest connection
-to the candidate's profile. For each paper, explain precisely how it connects
-to the candidate's work (1-2 sentences, technical, specific — not generic).
+Select 2 papers (max) that create the strongest intellectual bridge to the candidate's direction.
 
-Then write a 2-3 sentence "overlap_summary" that could serve as the opening of
-an email paragraph — explain the connection between the professor's work and the
-candidate's proposed thesis, citing at least one paper by title + venue + year.
+For each paper:
+1. Extract the key finding (what it actually demonstrated)
+2. Identify the open question or limitation it left (what's still unsolved)
+3. Explain precisely how the candidate's direction addresses that gap
 
-Output this JSON (no extra keys):
+Then write a "research_gap" — a 2-3 sentence narrative that describes the SPECIFIC gap
+between the professor's current results and the candidate's proposed PhD direction.
+This should be the kind of thing a candidate would say after genuinely reading the paper.
+
+Finally, write an "email_angle" — a concrete 1-sentence hook for the email opening that
+names the gap, not the candidate's enthusiasm. Example style:
+"FinSentGPT demonstrates strong classification accuracy across languages, but it has not
+been validated as a reliable input signal for automated trading agents — which is precisely
+the gap my proposed research addresses."
+
+Output this JSON:
 {{
   "papers_to_cite": [
     {{
-      "title": "exact title from the list",
-      "venue": "venue from the list",
+      "title": "exact title",
+      "venue": "venue",
       "year": 2024,
-      "url": "url from the list or empty string",
-      "why_relevant": "precise 1-2 sentence technical connection"
+      "url": "url or empty string",
+      "key_finding": "what the paper showed (1 sentence, technical)",
+      "open_question": "what it left open or did not validate (1 sentence)",
+      "why_relevant": "how candidate's direction fills this gap (1-2 sentences)"
     }}
   ],
-  "overlap_summary": "2-3 sentence narrative citing specific papers",
+  "research_gap": "2-3 sentence narrative of the gap",
   "connection_strength": "direct|transverse|bibliographic",
-  "recommended_angle": "how to frame the email — what aspect of professor's work to emphasize"
+  "email_angle": "1-sentence hook naming the gap, not the enthusiasm"
 }}"""
 
 
@@ -70,22 +90,16 @@ async def analyze(
     candidate_profile: str,
     ai: AIHandler = None,
 ) -> Dict:
-    """
-    Analyzes overlap between professor's papers and candidate profile.
-    Returns structured dict with papers_to_cite and overlap narrative.
-    """
     if not papers:
         return {"error": "No papers provided for analysis"}
 
     if ai is None:
         ai = AIHandler()
 
-    # Format papers block for the prompt (most recent first, max 30)
     papers_block = "\n".join(
-        f"- [{p['year']}] {p['title']} — {p.get('venue', 'arXiv')} ({p.get('venue_type', '')})"
-        + (f"\n  URL: {p['url']}" if p.get("url") else "")
-        + (f"\n  Abstract: {p.get('abstract', '')[:200]}" if p.get("abstract") else "")
-        for p in papers[:30]
+        f"[{p['year']}] {p['title']} — {p.get('venue', 'arXiv')} ({p.get('venue_type', '')})"
+        + (f"\n  Abstract: {p.get('abstract', '')[:250]}" if p.get("abstract") else "")
+        for p in papers[:25]
     )
 
     prompt = OVERLAP_PROMPT.format(
@@ -97,7 +111,6 @@ async def analyze(
 
     response = await ai.generate_response(prompt, system_instruction=SYSTEM_PROMPT)
 
-    # Parse JSON
     try:
         clean = response.strip()
         if "```json" in clean:
@@ -106,5 +119,5 @@ async def analyze(
             clean = clean.split("```")[1].split("```")[0]
         return json.loads(clean.strip())
     except Exception as e:
-        print(f"[OverlapAnalyzer] JSON parse error: {e}\nRaw: {response[:300]}")
+        print(f"[OverlapAnalyzer] Parse error: {e}\nRaw: {response[:300]}")
         return {"error": str(e), "raw": response}
