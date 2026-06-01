@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pathlib import Path
 
-from src.api.routes import discover, research, cv
+from src.api.routes import discover, research, cv, batch
 
 BASE_DIR = Path(__file__).parent
 TEMPLATES_DIR = BASE_DIR / "templates"
@@ -28,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(discover.router)
     app.include_router(research.router)
     app.include_router(cv.router)
+    app.include_router(batch.router)
 
     return app
 

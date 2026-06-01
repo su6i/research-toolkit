@@ -184,16 +184,31 @@ function showResult(result) {
   } else {
     papersList.innerHTML = '<p style="color:#64748b;font-size:.9rem">No papers found.</p>';
   }
-  // Store draft for later — don't generate yet
-  window._pendingDraft = result.email_draft || '';
+  window._emailContext = result.email_context || {};
   if (window.MathJax) MathJax.typesetPromise([papersList]);
 }
 
-function generateDraft() {
-  document.getElementById('draft-placeholder').classList.add('hidden');
-  const box = document.getElementById('draft-box');
-  box.classList.remove('hidden');
-  document.getElementById('draft-text').value = window._pendingDraft || '(no draft available)';
+async function generateDraft() {
+  const btn = document.querySelector('#draft-placeholder button');
+  btn.disabled = true;
+  btn.textContent = '⏳ Generating…';
+  try {
+    const ctx = window._emailContext || {};
+    ctx.profile = document.getElementById('profile').value;
+    const r = await fetch('/api/email/generate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(ctx),
+    });
+    const data = await r.json();
+    document.getElementById('draft-placeholder').classList.add('hidden');
+    document.getElementById('draft-box').classList.remove('hidden');
+    document.getElementById('draft-text').value = data.email_draft || '(no draft)';
+  } catch(e) {
+    btn.disabled = false;
+    btn.textContent = 'Generate Email Draft';
+    alert('Error: ' + e);
+  }
 }
 
 function copyDraft() {

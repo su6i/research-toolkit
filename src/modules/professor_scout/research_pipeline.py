@@ -62,6 +62,7 @@ class ResearchPipeline:
         scholar_url: str = "",
         tracking_json_path: Optional[str] = None,
         position_id: Optional[str] = None,
+        skip_email: bool = False,
     ) -> Dict:
         """
         Full pipeline. Returns a result dict with:
@@ -115,6 +116,16 @@ class ResearchPipeline:
         print(f"   ✅ {len(papers_to_cite)} papers selected for citation")
         for p in papers_to_cite:
             print(f"      → {p['title'][:70]} ({p.get('year', '?')})")
+
+        if skip_email:
+            return {
+                "papers": all_papers,
+                "overlap": overlap,
+                "salutation": _build_salutation(professor_name, gender, lang),
+                "email_body": "",
+                "email_subject": "",
+                "validation": [],
+            }
 
         print(f"\n✉️  Step 3 — Generating email ({lang.upper()})...")
         salutation = _build_salutation(professor_name, gender, lang)
