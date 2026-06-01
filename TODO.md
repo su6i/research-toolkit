@@ -43,17 +43,38 @@
 
 ---
 
-## سطح ۳ — بلندمدت
+## سطح ۲.۵ — انتشار Extension
+
+- [ ] **انتشار در Chrome Web Store**
+  حساب developer ($5) آماده است. موارد لازم:
+  - آیکون واقعی (128×128, 48×48, 16×16) — طراحی یا generate با AI
+  - Privacy policy page (GitHub Pages یا Notion کافی است)
+  - ۲ screenshot از popup (1280×800)
+  - توضیح permissions در store listing (چرا به 127.0.0.1 نیاز است)
+  - آپلود در console.chrome.google.com
+
+---
+
+## سطح ۳ — Web UI (اولویت فردا)
+
+- [ ] **Web UI کامل — FastAPI + Jinja2 روی localhost:8765**
+  هدف: یک محقق دانشگاهی بدون CLI بتواند استاد پیدا کند و ایمیل بگیرد.
+
+  **صفحات:**
+  - `/` — Home: search box بزرگ + recent searches
+  - `/discover` — keyword form + کارت‌های استاد با score bar + دکمه Research
+  - `/research` — فرم استاد + progress polling + email draft قابل کپی
+  - `/batch` — YAML textarea یا فرم + comparison table
+  - `/clips` — لیست clip‌های ذخیره‌شده
+
+  **فایل‌های جدید:** `src/api/server.py` + `src/api/routes/` + `src/api/templates/`
+  **دستور:** `uv run python main.py serve` → localhost:8765
+
+  **Extension بازطراحی:** فقط ۲ دکمه — «Open App» + «Clip این صفحه»
 
 - [ ] **`monitor` command — هفتگی discover خودکار**
-  یک config با keyword‌های ثابت + cron. هر هفته discover اجرا می‌شود و فقط
-  استادان جدید نشان داده می‌شوند.
 
 - [ ] **Google Scholar scraper**
-  برای استادانی که نه در DBLP نه ArXiv هستند.
-
-- [ ] **Web UI روی FastAPI**
-  همان `clipper` server را گسترش دهد با FastAPI + HTMX.
 
 ---
 
