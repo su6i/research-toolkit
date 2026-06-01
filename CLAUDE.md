@@ -241,3 +241,14 @@ uv add <package>                          # add new dependency
 uv pip install -r requirements.txt        # install all from requirements.txt
 uv run python main.py                     # run with managed venv
 ```
+
+## قوانین Agent
+
+### قوانین مشترک (از agent-constitution)
+تمام فایل‌های `.agent/constitution/rules/` را بخوان و رعایت کن.
+آپدیت: `git submodule update --remote .agent/constitution`
+
+### قوانین اختصاصی این پروژه
+تمام فایل‌های `.agent/local-rules/` را بخوان.
+در صورت تناقض، **قوانین اختصاصی (local-rules) اولویت دارند.**
+
