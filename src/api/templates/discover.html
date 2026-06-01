@@ -61,20 +61,20 @@
         <div class="form-full">
           <label>Ranking mode</label>
           <div style="display:flex;gap:.5rem;flex-wrap:wrap" id="ranking-group">
-            <label class="rank-opt" data-val="bm25" style="cursor:pointer">
-              <input type="radio" name="ranking" value="bm25" {% if ranking == 'bm25' %}checked{% endif %} style="display:none">
+            <label class="rank-opt" data-val="bm25" style="cursor:pointer;display:flex;align-items:center">
+              <input type="radio" name="ranking" value="bm25" {% if ranking == 'bm25' %}checked{% endif %}>
               <span class="rank-pill {% if ranking == 'bm25' %}rank-active{% endif %}">
                 ⚡ BM25 <small>keyword match</small>
               </span>
             </label>
-            <label class="rank-opt" data-val="semantic" style="cursor:pointer">
-              <input type="radio" name="ranking" value="semantic" {% if ranking == 'semantic' %}checked{% endif %} style="display:none">
+            <label class="rank-opt" data-val="semantic" style="cursor:pointer;display:flex;align-items:center">
+              <input type="radio" name="ranking" value="semantic" {% if ranking == 'semantic' %}checked{% endif %}>
               <span class="rank-pill {% if ranking == 'semantic' %}rank-active{% endif %}">
                 🧠 Semantic <small>local · no tokens</small>
               </span>
             </label>
-            <label class="rank-opt" data-val="llm" style="cursor:pointer">
-              <input type="radio" name="ranking" value="llm" {% if ranking == 'llm' %}checked{% endif %} style="display:none">
+            <label class="rank-opt" data-val="llm" style="cursor:pointer;display:flex;align-items:center">
+              <input type="radio" name="ranking" value="llm" {% if ranking == 'llm' %}checked{% endif %}>
               <span class="rank-pill {% if ranking == 'llm' %}rank-active{% endif %}">
                 💰 LLM <small>DeepSeek · costs tokens</small>
               </span>

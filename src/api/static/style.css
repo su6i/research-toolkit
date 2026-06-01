@@ -182,8 +182,8 @@ textarea { resize: vertical; min-height: 80px; }
 /* ── ranking mode toggle ── */
 #ranking-group { display: flex; flex-wrap: wrap; gap: .4rem; }
 
-/* Hide the native radio button completely */
-.rank-opt input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+/* Radio button visible but compact */
+.rank-opt input[type="radio"] { margin-right: .25rem; cursor: pointer; accent-color: #1e40af; }
 
 .rank-pill {
   display: inline-flex;
