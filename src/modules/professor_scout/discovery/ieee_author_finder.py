@@ -15,11 +15,11 @@ from src.core.logger import get_logger
 _log = get_logger("ieee_author_finder")
 
 IEEE_API = "https://ieeexploreapi.ieee.org/api/v1/search/articles"
-_API_KEY: Optional[str] = os.getenv("IEEE_API_KEY")
-
+def _api_key() -> Optional[str]:
+    return os.getenv("IEEE_API_KEY")
 
 def is_available() -> bool:
-    return bool(_API_KEY)
+    return bool(_api_key())
 
 
 async def search_by_keywords_async(
@@ -27,7 +27,8 @@ async def search_by_keywords_async(
     since_year: int = 2022,
     max_results: int = 100,
 ) -> List[Dict]:
-    if not _API_KEY:
+    key = _api_key()
+    if not key:
         _log.debug("IEEE_API_KEY not set — skipping IEEE source")
         return []
 
@@ -38,7 +39,7 @@ async def search_by_keywords_async(
         "max_records": min(max_results, 200),
         "sort_field": "publication_year",
         "sort_order": "desc",
-        "apikey": _API_KEY,
+        "apikey": key,
     }
 
     data = await fetch_json(IEEE_API, params=params)
