@@ -153,11 +153,15 @@ def index_papers(papers: List[Dict], source: str = "") -> int:
                 paper_id = row["id"]
 
             for author in p.get("authors") or []:
-                name = (author.get("name") or "").strip()
+                # Authors can be dicts {"name":..., "affiliation":...} or plain strings
+                if isinstance(author, str):
+                    name, affil = author.strip(), ""
+                else:
+                    name = (author.get("name") or "").strip()
+                    affil = (author.get("affiliation") or "").strip()
                 if not name:
                     continue
                 key = _normalize_name(name)
-                affil = (author.get("affiliation") or "").strip()
                 con.execute(
                     "INSERT OR IGNORE INTO author_papers (author_key, author_name, affiliation, paper_id) "
                     "VALUES (?,?,?,?)",
