@@ -22,3 +22,5 @@ praw
 chromadb
 sentence-transformers
 rank-bm25
+# discover output formats
+openpyxl

@@ -145,8 +145,11 @@ async def main():
                                  help="Path to candidate profile markdown (enables LLM scoring)")
     discover_parser.add_argument("--categories", nargs="+",
                                  help="ArXiv category filter (e.g. cs.LG q-fin.CP)")
+    discover_parser.add_argument("--format", choices=["txt", "md", "xlsx"],
+                                 default="txt",
+                                 help="Output format (default: txt). md=Markdown, xlsx=Excel")
     discover_parser.add_argument("--save", default="",
-                                 help="Save results to JSON file at this path")
+                                 help="Override output file path (default: discover_KEYWORD_DATE.txt in CWD)")
 
     # 2. IDEA
     idea_parser = subparsers.add_parser("idea", help="Generate ideas from GitHub/YouTube/arXiv/Reddit/ProductHunt/IndieHackers")
@@ -347,9 +350,9 @@ async def run_research(args):
 
 async def run_discover(args):
     """Discover potential PhD supervisors by topic keywords."""
-    import json as _json
     from src.modules.professor_scout.discover_pipeline import DiscoverPipeline
     from src.modules.professor_scout.research_pipeline import load_profile
+    from datetime import date
 
     profile_path = getattr(args, "profile", "") or \
         os.path.expanduser("~/@-Amir/Apply/2026-2027/context/search_profile.md")
@@ -370,11 +373,16 @@ async def run_discover(args):
 
     _print_discover_result(result)
 
+    fmt = getattr(args, "format", "txt")
     save_path = getattr(args, "save", "")
-    if save_path:
-        with open(save_path, "w") as f:
-            _json.dump(result, f, ensure_ascii=False, indent=2)
-        print(f"\n💾 Results saved to {save_path}")
+    if not save_path:
+        slug = args.keywords[0].replace(" ", "_")[:20]
+        today = date.today().strftime("%Y%m%d")
+        save_path = os.path.join(os.getcwd(), f"discover_{slug}_{today}.{fmt}")
+
+    _save_discover_result(result, save_path, fmt)
+    print(f"\n💾 Saved: {save_path}")
+    print(f"💡 Other formats: --format md  |  --format xlsx  |  PDF: amir pdf {os.path.basename(save_path.replace(f'.{fmt}', '.md'))}")
 
 
 def _print_discover_result(result: dict):
@@ -422,6 +430,129 @@ def _print_discover_result(result: dict):
     note = result.get("note", "")
     if note:
         print(f"  ℹ️  {note}")
+
+
+def _save_discover_result(result: dict, path: str, fmt: str):
+    """Write discover results to file in the requested format."""
+    if fmt == "txt":
+        _write_discover_txt(result, path)
+    elif fmt == "md":
+        _write_discover_md(result, path)
+    elif fmt == "xlsx":
+        _write_discover_xlsx(result, path)
+
+
+def _write_discover_txt(result: dict, path: str):
+    lines = []
+    keywords = " + ".join(result.get("keywords", []))
+    ranked = result.get("ranked", [])
+    lines.append(f"DISCOVER RESULTS — {keywords}")
+    lines.append(f"ArXiv: {result['papers_found']['arxiv']} papers | DBLP: {result['papers_found']['dblp']} papers")
+    lines.append(f"Unique authors: {result['authors_found']} | Showing: {len(ranked)}")
+    lines.append("=" * 60)
+    for i, c in enumerate(ranked, 1):
+        years = c.get("years", [])
+        yr = f"{min(years)}-{max(years)}" if years else "?"
+        lines.append(f"\n{i}. {c['name']}")
+        lines.append(f"   Institution : {c.get('affiliation') or 'unknown'}")
+        lines.append(f"   Score       : {c.get('score', 0):.2f}  |  Papers: {c.get('papers_count', 0)} ({yr})")
+        lines.append(f"   Sources     : {', '.join(c.get('sources', []))}")
+        if c.get("why"):
+            lines.append(f"   Relevance   : {c['why']}")
+        for t in c.get("paper_titles", [])[:4]:
+            lines.append(f"   • {t}")
+    lines.append("\n" + "=" * 60)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
+def _write_discover_md(result: dict, path: str):
+    keywords = " + ".join(result.get("keywords", []))
+    ranked = result.get("ranked", [])
+    lines = [
+        f"# Discover — {keywords}",
+        f"",
+        f"| Source | Papers |",
+        f"|--------|--------|",
+        f"| ArXiv  | {result['papers_found']['arxiv']} |",
+        f"| DBLP   | {result['papers_found']['dblp']} |",
+        f"| Unique authors | {result['authors_found']} |",
+        f"",
+        f"---",
+        f"",
+    ]
+    for i, c in enumerate(ranked, 1):
+        years = c.get("years", [])
+        yr = f"{min(years)}–{max(years)}" if years else "?"
+        score = c.get("score", 0)
+        bar_w = int(score * 20)
+        bar = "█" * bar_w + "░" * (20 - bar_w)
+        lines.append(f"## {i}. {c['name']}")
+        lines.append(f"")
+        lines.append(f"**Institution:** {c.get('affiliation') or '_unknown_'}  ")
+        lines.append(f"**Score:** `[{bar}]` {score:.2f} | **Papers:** {c.get('papers_count', 0)} ({yr}) | **Sources:** {', '.join(c.get('sources', []))}")
+        if c.get("why"):
+            lines.append(f"")
+            lines.append(f"> {c['why']}")
+        titles = c.get("paper_titles", [])[:4]
+        if titles:
+            lines.append(f"")
+            for t in titles:
+                lines.append(f"- {t}")
+        lines.append(f"")
+        lines.append(f"---")
+        lines.append(f"")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
+def _write_discover_xlsx(result: dict, path: str):
+    try:
+        import openpyxl
+        from openpyxl.styles import Font, PatternFill, Alignment
+    except ImportError:
+        print("⚠️  openpyxl not installed. Run: uv pip install openpyxl")
+        return
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Discover Results"
+
+    # Header row
+    headers = ["Rank", "Name", "Institution", "Score", "Papers", "Year Range",
+               "Sources", "Relevance", "Key Papers"]
+    header_fill = PatternFill("solid", fgColor="1F4E79")
+    header_font = Font(bold=True, color="FFFFFF")
+    for col, h in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center")
+
+    # Data rows
+    for i, c in enumerate(result.get("ranked", []), 1):
+        years = c.get("years", [])
+        yr = f"{min(years)}-{max(years)}" if years else "?"
+        titles = " | ".join(c.get("paper_titles", [])[:4])
+        row = [
+            i,
+            c["name"],
+            c.get("affiliation") or "",
+            round(c.get("score", 0), 2),
+            c.get("papers_count", 0),
+            yr,
+            ", ".join(c.get("sources", [])),
+            c.get("why", ""),
+            titles,
+        ]
+        for col, val in enumerate(row, 1):
+            ws.cell(row=i + 1, column=col, value=val)
+
+    # Column widths
+    for col, width in zip("ABCDEFGHI", [6, 30, 30, 8, 8, 12, 12, 50, 80]):
+        ws.column_dimensions[col].width = width
+
+    wb.save(path)
 
 
 async def run_list(args, config):
