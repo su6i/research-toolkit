@@ -104,42 +104,39 @@ class DiscoverPipeline:
             if springer_available():
                 sources.append("springer")
 
-        # Dispatch all sources in parallel
-        tasks = {}
-        if "arxiv" in sources:
-            tasks["arxiv"] = arxiv_search(keywords, since_year=since_year, max_results=100, categories=categories)
-        if "dblp" in sources:
-            tasks["dblp"] = dblp_search(keywords, since_year=since_year, max_results=100)
-        if "semantic_scholar" in sources:
-            tasks["semantic_scholar"] = s2_search(keywords, since_year=since_year, max_results=100)
-        if "openalex" in sources:
-            tasks["openalex"] = openalex_search(keywords, since_year=since_year, max_results=200, lang_filter=lang_filter)
-        if "hal" in sources:
-            tasks["hal"] = hal_search(keywords, since_year=since_year, max_results=200, lang_filter=lang_filter)
-        if "crossref" in sources:
-            tasks["crossref"] = crossref_search(keywords, since_year=since_year, max_results=200)
-        if "pubmed" in sources:
-            tasks["pubmed"] = pubmed_search(keywords, since_year=since_year, max_results=100)
-        if "ieee" in sources and ieee_available():
-            tasks["ieee"] = ieee_search(keywords, since_year=since_year, max_results=100)
-        if "springer" in sources and springer_available():
-            tasks["springer"] = springer_search(keywords, since_year=since_year, max_results=100)
+        # Search each keyword independently — authors appearing in multiple keywords
+        # get higher paper counts and naturally rank higher (true OR with intersection boost)
+        _src_fns = {}
+        if "arxiv"            in sources: _src_fns["arxiv"]            = lambda kw: arxiv_search([kw], since_year=since_year, max_results=100, categories=categories)
+        if "dblp"             in sources: _src_fns["dblp"]             = lambda kw: dblp_search([kw], since_year=since_year, max_results=100)
+        if "semantic_scholar" in sources: _src_fns["semantic_scholar"] = lambda kw: s2_search([kw], since_year=since_year, max_results=100)
+        if "openalex"         in sources: _src_fns["openalex"]         = lambda kw: openalex_search([kw], since_year=since_year, max_results=200, lang_filter=lang_filter)
+        if "hal"              in sources: _src_fns["hal"]              = lambda kw: hal_search([kw], since_year=since_year, max_results=200, lang_filter=lang_filter)
+        if "crossref"         in sources: _src_fns["crossref"]         = lambda kw: crossref_search([kw], since_year=since_year, max_results=200)
+        if "pubmed"           in sources: _src_fns["pubmed"]           = lambda kw: pubmed_search([kw], since_year=since_year, max_results=100)
+        if "ieee"             in sources and ieee_available():     _src_fns["ieee"]     = lambda kw: ieee_search([kw], since_year=since_year, max_results=100)
+        if "springer"         in sources and springer_available(): _src_fns["springer"] = lambda kw: springer_search([kw], since_year=since_year, max_results=100)
 
-        print(f"   [Pipeline] Searching {len(tasks)} sources in parallel: {', '.join(tasks)}")
-        results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+        # Build flat task list: (source, keyword) → coroutine
+        task_keys = [(src, kw) for src in _src_fns for kw in keywords]
+        task_coros = [_src_fns[src](kw) for src, kw in task_keys]
 
-        papers_by_source: Dict[str, list] = {}
-        for name, result in zip(tasks.keys(), results):
+        print(f"   [Pipeline] {len(_src_fns)} sources × {len(keywords)} keywords = {len(task_keys)} parallel tasks")
+        results = await asyncio.gather(*task_coros, return_exceptions=True)
+
+        # Merge per-keyword results into per-source paper lists
+        papers_by_source: Dict[str, list] = {src: [] for src in _src_fns}
+        for (src, kw), result in zip(task_keys, results):
             if isinstance(result, Exception):
-                print(f"   [{name.upper()}] ERROR: {result}")
-                papers_by_source[name] = []
+                print(f"   [{src.upper()} / {kw}] ERROR: {result}")
             else:
                 raw = result or []
-                # Post-filter non-API-filtered sources by Latin script
-                if lang_filter and name not in ("openalex", "hal"):
+                if lang_filter and src not in ("openalex", "hal"):
                     raw = _filter_papers_by_lang(raw, lang_filter)
-                papers_by_source[name] = raw
-                print(f"   [{name.upper():18}] {len(papers_by_source[name])} papers")
+                papers_by_source[src].extend(raw)
+
+        for src, papers in papers_by_source.items():
+            print(f"   [{src.upper():18}] {len(papers)} papers")
 
         # Aggregate each source's papers into author maps
         aggregators = {

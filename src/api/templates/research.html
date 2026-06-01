@@ -76,7 +76,11 @@
     </div>
     <div class="card">
       <h2>✉️ Email Draft</h2>
-      <div class="draft-box">
+      <div id="draft-placeholder" style="text-align:center;padding:1.5rem 0">
+        <button class="btn" onclick="generateDraft()">Generate Email Draft</button>
+        <div style="font-size:.8rem;color:#94a3b8;margin-top:.5rem">Uses 1 LLM call (DeepSeek)</div>
+      </div>
+      <div id="draft-box" class="draft-box hidden">
         <textarea id="draft-text" readonly></textarea>
         <button class="btn btn-sm copy-btn" onclick="copyDraft()">Copy</button>
       </div>
@@ -180,8 +184,16 @@ function showResult(result) {
   } else {
     papersList.innerHTML = '<p style="color:#64748b;font-size:.9rem">No papers found.</p>';
   }
-  document.getElementById('draft-text').value = result.email_draft || '';
+  // Store draft for later — don't generate yet
+  window._pendingDraft = result.email_draft || '';
   if (window.MathJax) MathJax.typesetPromise([papersList]);
+}
+
+function generateDraft() {
+  document.getElementById('draft-placeholder').classList.add('hidden');
+  const box = document.getElementById('draft-box');
+  box.classList.remove('hidden');
+  document.getElementById('draft-text').value = window._pendingDraft || '(no draft available)';
 }
 
 function copyDraft() {
