@@ -23,6 +23,10 @@ from src.modules.professor_scout.discovery.semantic_scholar_author_finder import
     search_by_keywords_async as s2_search,
     aggregate_authors as s2_aggregate,
 )
+from src.modules.professor_scout.discovery.openalex_author_finder import (
+    search_by_keywords_async as openalex_search,
+    aggregate_authors as openalex_aggregate,
+)
 from src.modules.professor_scout.discovery.profile_builder import (
     merge_author_maps,
     filter_authors,
@@ -55,8 +59,8 @@ class DiscoverPipeline:
           }
         """
         sources = sources or ["arxiv", "dblp"]
-        arxiv_papers, dblp_papers, s2_papers = [], [], []
-        arxiv_authors, dblp_authors, s2_authors = {}, {}, {}
+        arxiv_papers, dblp_papers, s2_papers, openalex_papers = [], [], [], []
+        arxiv_authors, dblp_authors, s2_authors, openalex_authors = {}, {}, {}, {}
 
         if "arxiv" in sources:
             print(f"   [ArXiv] Searching: {' '.join(keywords)} (since {since_year})...")
@@ -78,7 +82,13 @@ class DiscoverPipeline:
             s2_authors = s2_aggregate(s2_papers)
             print(f"   [S2]    {len(s2_papers)} papers → {len(s2_authors)} unique authors")
 
-        merged = merge_author_maps(arxiv_authors, dblp_authors, s2_authors)
+        if "openalex" in sources:
+            print(f"   [OA]    Searching: {' '.join(keywords)} (since {since_year})...")
+            openalex_papers = await openalex_search(keywords, since_year=since_year, max_results=200)
+            openalex_authors = openalex_aggregate(openalex_papers)
+            print(f"   [OA]    {len(openalex_papers)} papers → {len(openalex_authors)} unique authors")
+
+        merged = merge_author_maps(arxiv_authors, dblp_authors, s2_authors, openalex_authors)
         candidates = filter_authors(merged, min_papers=min_papers, top_n=30)
 
         print(f"\n   Merged: {len(merged)} unique authors total")
@@ -87,7 +97,10 @@ class DiscoverPipeline:
         if not candidates:
             return {
                 "keywords": keywords,
-                "papers_found": {"arxiv": len(arxiv_papers), "dblp": len(dblp_papers), "semantic_scholar": len(s2_papers)},
+                "papers_found": {
+                    "arxiv": len(arxiv_papers), "dblp": len(dblp_papers),
+                    "semantic_scholar": len(s2_papers), "openalex": len(openalex_papers),
+                },
                 "authors_found": len(merged),
                 "ranked": [],
                 "note": "No candidates passed the min_papers filter. Try --min-papers 1.",
@@ -107,7 +120,10 @@ class DiscoverPipeline:
 
         return {
             "keywords": keywords,
-            "papers_found": {"arxiv": len(arxiv_papers), "dblp": len(dblp_papers), "semantic_scholar": len(s2_papers)},
+            "papers_found": {
+                "arxiv": len(arxiv_papers), "dblp": len(dblp_papers),
+                "semantic_scholar": len(s2_papers), "openalex": len(openalex_papers),
+            },
             "authors_found": len(merged),
             "ranked": ranked[:top_n],
         }

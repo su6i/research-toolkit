@@ -44,7 +44,12 @@ async def discover(
 
     try:
         keywords = [k.strip() for k in q.split(",") if k.strip()]
-        src_list = ["arxiv", "dblp"] if sources == "all" else [sources]
+        if sources == "all":
+            src_list = ["arxiv", "dblp", "openalex"]
+        elif "," in sources:
+            src_list = [s.strip() for s in sources.split(",") if s.strip()]
+        else:
+            src_list = [sources]
 
         pipeline = DiscoverPipeline()
         result = await pipeline.run(
@@ -57,21 +62,7 @@ async def discover(
         )
         ranked = result.get("ranked", [])
 
-        # Post-search filter by country/institution
-        if country.strip():
-            terms = [t.strip().lower() for t in country.split(",") if t.strip()]
-            def _matches(c):
-                affil = (c.get("affiliation") or "").lower()
-                return any(t in affil for t in terms)
-            filtered = [c for c in ranked if _matches(c)]
-            # if filter too aggressive (< 3 results), warn but still return
-            ctx["candidates"] = filtered if filtered else ranked
-            ctx["country_warning"] = (
-                f"Filter '{country}' matched {len(filtered)} of {len(ranked)} results."
-                + (" Showing all (no affiliation data matched)." if not filtered else "")
-            )
-        else:
-            # Auto-fallback: if no results with min_papers, retry with 1
+        # Auto-fallback: if no results with min_papers, retry with 1
         if not ranked and min_papers > 1:
             result_fallback = await DiscoverPipeline().run(
                 keywords=keywords,
@@ -85,7 +76,20 @@ async def discover(
             if ranked:
                 ctx["info"] = f"No results with min_papers={min_papers} — showing results with min_papers=1"
 
-        ctx["candidates"] = ranked
+        # Post-search filter by country/institution
+        if country.strip():
+            terms = [t.strip().lower() for t in country.split(",") if t.strip()]
+            filtered = [
+                c for c in ranked
+                if any(t in (c.get("affiliation") or "").lower() for t in terms)
+            ]
+            ctx["candidates"] = filtered if filtered else ranked
+            ctx["country_warning"] = (
+                f"Filter '{country}' matched {len(filtered)} of {len(ranked)} results."
+                + (" Showing all (no affiliation data matched)." if not filtered else "")
+            )
+        else:
+            ctx["candidates"] = ranked
             ctx["country_warning"] = None
 
     except Exception as exc:

@@ -25,9 +25,11 @@
         <div>
           <label>Sources</label>
           <select name="sources">
-            <option value="all" {% if sources == 'all' %}selected{% endif %}>All (ArXiv + DBLP)</option>
-            <option value="arxiv" {% if sources == 'arxiv' %}selected{% endif %}>ArXiv only</option>
-            <option value="dblp"  {% if sources == 'dblp'  %}selected{% endif %}>DBLP only</option>
+            <option value="all"          {% if sources == 'all'          %}selected{% endif %}>All (ArXiv + DBLP + OpenAlex)</option>
+            <option value="arxiv,dblp"   {% if sources == 'arxiv,dblp'   %}selected{% endif %}>ArXiv + DBLP (CS / ML)</option>
+            <option value="openalex"     {% if sources == 'openalex'     %}selected{% endif %}>OpenAlex (social science, policy, economics)</option>
+            <option value="arxiv"        {% if sources == 'arxiv'        %}selected{% endif %}>ArXiv only</option>
+            <option value="dblp"         {% if sources == 'dblp'         %}selected{% endif %}>DBLP only</option>
           </select>
         </div>
         <div class="form-full">
