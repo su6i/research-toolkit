@@ -62,6 +62,7 @@ class AIHandler:
     def _call_gemini_flash_2_0(self, prompt: str, system_instruction: str) -> str:
         from google import genai
         from google.genai import types
+        from src.core import token_tracker
         client = genai.Client(api_key=self.api_key_gemini)
         response = client.models.generate_content(
             model="gemini-2.0-flash",
@@ -71,11 +72,17 @@ class AIHandler:
                 temperature=0.1,
             ),
         )
+        u = getattr(response, "usage_metadata", None)
+        if u:
+            token_tracker.record("gemini-flash",
+                getattr(u, "prompt_token_count", 0) or 0,
+                getattr(u, "candidates_token_count", 0) or 0)
         return response.text
 
     def _call_gemini_flash_lite(self, prompt: str, system_instruction: str) -> str:
         from google import genai
         from google.genai import types
+        from src.core import token_tracker
         client = genai.Client(api_key=self.api_key_gemini)
         response = client.models.generate_content(
             model="gemini-2.0-flash-lite",
@@ -85,10 +92,16 @@ class AIHandler:
                 temperature=0.1,
             ),
         )
+        u = getattr(response, "usage_metadata", None)
+        if u:
+            token_tracker.record("gemini-flash-lite",
+                getattr(u, "prompt_token_count", 0) or 0,
+                getattr(u, "candidates_token_count", 0) or 0)
         return response.text
 
     def _call_deepseek(self, prompt: str, system_instruction: str) -> str:
         from openai import OpenAI
+        from src.core import token_tracker
         base_url = os.getenv("OPENAI_API_BASE", "https://api.deepseek.com")
         client = OpenAI(api_key=self.api_key_openai, base_url=base_url)
         response = client.chat.completions.create(
@@ -99,6 +112,11 @@ class AIHandler:
             ],
             stream=False,
         )
+        u = getattr(response, "usage", None)
+        if u:
+            token_tracker.record("deepseek",
+                getattr(u, "prompt_tokens", 0) or 0,
+                getattr(u, "completion_tokens", 0) or 0)
         return response.choices[0].message.content
 
     def _call_gemma_12b(self, prompt: str, system_instruction: str) -> str:

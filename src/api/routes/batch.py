@@ -23,3 +23,16 @@ async def clips_page(request: Request):
         "page_title": "Clips",
         "description": "Save and organize interesting paper excerpts and professor notes.",
     })
+
+
+from fastapi.responses import JSONResponse
+from src.core import token_tracker
+
+@router.get("/api/tokens")
+async def get_tokens():
+    return JSONResponse(token_tracker.get_stats())
+
+@router.post("/api/tokens/reset")
+async def reset_tokens():
+    token_tracker.reset()
+    return {"ok": True}

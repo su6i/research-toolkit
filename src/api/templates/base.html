@@ -15,6 +15,19 @@
   <a href="/research" {% if active == 'research' %}class="active"{% endif %}>Research</a>
   <a href="/batch"    {% if active == 'batch'    %}class="active"{% endif %}>Batch</a>
   <a href="/clips"    {% if active == 'clips'    %}class="active"{% endif %}>Clips</a>
+  <div id="token-counter" style="margin-left:auto;display:flex;align-items:center;gap:.5rem;font-size:.8rem;color:#64748b">
+    <span id="tc-badge" style="display:none;align-items:center;gap:.4rem;background:#fef3c7;border:1px solid #fcd34d;padding:.2rem .6rem;border-radius:12px;cursor:pointer" onclick="toggleTokenDetail()" title="Click for details">
+      💰 <span id="tc-tokens">0</span> tokens · <span id="tc-cost">$0.0000</span>
+    </span>
+    <div id="tc-detail" style="display:none;position:absolute;top:3rem;right:1rem;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:1rem;min-width:260px;box-shadow:0 4px 16px rgba(0,0,0,.1);z-index:100">
+      <div style="font-weight:600;margin-bottom:.6rem;color:#1e293b">Token Usage — This Session</div>
+      <div id="tc-breakdown" style="font-size:.8rem;color:#475569;line-height:1.8"></div>
+      <div style="margin-top:.8rem;border-top:1px solid #f1f5f9;padding-top:.6rem;display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:.75rem;color:#94a3b8" id="tc-calls">0 LLM calls</span>
+        <button onclick="resetTokens()" style="font-size:.75rem;color:#ef4444;background:none;border:1px solid #fca5a5;padding:.2rem .6rem;border-radius:6px;cursor:pointer">Reset</button>
+      </div>
+    </div>
+  </div>
 </nav>
 {% block content %}{% endblock %}
 
@@ -40,8 +53,48 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-// Override uploadCV functions to also save to localStorage
-const _origSave = window.saveProfile;
+// Token counter
+let _tcVisible = false;
+
+async function fetchTokens() {
+  try {
+    const r = await fetch('/api/tokens');
+    const d = await r.json();
+    if (d.calls === 0) return;
+    document.getElementById('tc-badge').style.display = 'flex';
+    document.getElementById('tc-tokens').textContent = d.total_tokens.toLocaleString();
+    document.getElementById('tc-cost').textContent = d.cost_display;
+    document.getElementById('tc-calls').textContent = `${d.calls} LLM call${d.calls !== 1 ? 's' : ''}`;
+    // Breakdown
+    const lines = Object.entries(d.by_model).map(([m, v]) =>
+      `<div style="display:flex;justify-content:space-between"><span>${m}</span><span>${(v.prompt+v.completion).toLocaleString()} tok · $${v.cost.toFixed(4)}</span></div>`
+    );
+    lines.push(`<div style="display:flex;justify-content:space-between;font-weight:600;margin-top:.4rem;border-top:1px solid #f1f5f9;padding-top:.4rem"><span>Total</span><span>${d.total_tokens.toLocaleString()} tok · ${d.cost_display}</span></div>`);
+    document.getElementById('tc-breakdown').innerHTML = lines.join('');
+  } catch(e) {}
+}
+
+function toggleTokenDetail() {
+  _tcVisible = !_tcVisible;
+  document.getElementById('tc-detail').style.display = _tcVisible ? 'block' : 'none';
+}
+
+async function resetTokens() {
+  await fetch('/api/tokens/reset', { method: 'POST' });
+  document.getElementById('tc-badge').style.display = 'none';
+  document.getElementById('tc-detail').style.display = 'none';
+  _tcVisible = false;
+}
+
+document.addEventListener('click', e => {
+  if (_tcVisible && !e.target.closest('#token-counter')) {
+    document.getElementById('tc-detail').style.display = 'none';
+    _tcVisible = false;
+  }
+});
+
+fetchTokens();
+setInterval(fetchTokens, 15000);
 </script>
 </body>
 </html>
