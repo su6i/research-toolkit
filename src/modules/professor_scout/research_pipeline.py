@@ -31,6 +31,9 @@ from src.modules.professor_scout.scraper.arxiv_scraper import (
 from src.modules.professor_scout.scraper.web_search_scraper import (
     fetch_publications as web_fetch,
 )
+from src.modules.professor_scout.scraper.openalex_scraper import (
+    fetch_publications_async as openalex_fetch_async,
+)
 from src.modules.professor_scout.analyzer.overlap_analyzer import analyze as analyze_overlap
 from src.modules.professor_scout.generator.email_writer import (
     generate_email,
@@ -72,23 +75,32 @@ class ResearchPipeline:
           - papers: all fetched papers
         """
         print(f"\n🔍 Step 1 — Collecting publications for {professor_name}...")
-        dblp_papers = await dblp_fetch_async(professor_name, since_year=since_year)
-        arxiv_papers = await arxiv_fetch_async(professor_name, since_year=since_year)
 
-        # Merge and deduplicate by title
+        # OpenAlex first: uses author disambiguation (name + institution) — most accurate
+        oa_papers, dblp_papers, arxiv_papers = await asyncio.gather(
+            openalex_fetch_async(professor_name, institution=institution, since_year=since_year),
+            dblp_fetch_async(professor_name, since_year=since_year),
+            arxiv_fetch_async(professor_name, since_year=since_year),
+        )
+
+        # Merge: OpenAlex results take priority (already disambiguated)
+        # DBLP/ArXiv included only if OpenAlex found the author (avoids wrong-person results)
         seen = set()
         all_papers = []
-        for p in dblp_papers + arxiv_papers:
-            key = p["title"].lower()[:60]
+        primary = oa_papers if oa_papers else (dblp_papers + arxiv_papers)
+        secondary = (dblp_papers + arxiv_papers) if oa_papers else []
+
+        for p in primary + secondary:
+            key = (p.get("title") or "").lower()[:60]
             if key not in seen:
                 seen.add(key)
                 all_papers.append(p)
-        all_papers.sort(key=lambda p: p["year"], reverse=True)
+        all_papers.sort(key=lambda p: p.get("year", 0) or 0, reverse=True)
 
-        print(f"   ✅ {len(dblp_papers)} from DBLP + {len(arxiv_papers)} from ArXiv → {len(all_papers)} unique")
+        print(f"   ✅ OpenAlex={len(oa_papers)} DBLP={len(dblp_papers)} ArXiv={len(arxiv_papers)} → {len(all_papers)} unique")
 
         if not all_papers:
-            print("   ⚠️  DBLP/ArXiv returned 0 results — falling back to web search (covers SSRN, ResearchGate, etc.)")
+            print("   ⚠️  No results — falling back to web search")
             web_papers = await web_fetch(professor_name, since_year=since_year,
                                          scholar_url=scholar_url, ai=self.ai)
             all_papers = web_papers
