@@ -1,12 +1,54 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from pathlib import Path
 
-from src.modules.professor_scout.discover_pipeline import DiscoverPipeline
+from src.modules.professor_scout.discover_pipeline import DiscoverPipeline, ALL_SOURCES
+from src.core import search_cache
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+
+
+async def _run_pipeline(
+    keywords: list[str],
+    src_list: list[str],
+    since_year: int,
+    min_papers: int,
+    profile: str,
+) -> list:
+    """Run pipeline and return ranked candidates (empty list on error)."""
+    pipeline = DiscoverPipeline()
+    result = await pipeline.run(
+        keywords=keywords,
+        sources=src_list,
+        since_year=since_year,
+        min_papers=min_papers,
+        top_n=30,
+        candidate_profile=profile,
+    )
+    ranked = result.get("ranked", [])
+    if not ranked and min_papers > 1:
+        result2 = await pipeline.run(
+            keywords=keywords,
+            sources=src_list,
+            since_year=since_year,
+            min_papers=1,
+            top_n=30,
+            candidate_profile=profile,
+        )
+        return result2.get("ranked", []), True
+    return ranked, False
+
+
+async def _refresh_cache(keywords, src_list, since_year, profile):
+    """Background task: re-run pipeline and update cache silently."""
+    try:
+        ranked, _ = await _run_pipeline(keywords, src_list, since_year, 2, profile)
+        if ranked:
+            search_cache.set(keywords, src_list, since_year, ranked)
+    except Exception as e:
+        print(f"[cache refresh] error: {e}")
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -17,6 +59,7 @@ async def home(request: Request):
 @router.get("/discover", response_class=HTMLResponse)
 async def discover(
     request: Request,
+    background_tasks: BackgroundTasks,
     q: str = "",
     min_papers: int = 2,
     since_year: int = 2020,
@@ -24,6 +67,7 @@ async def discover(
     lang: str = "fr",
     profile: str = "",
     country: str = "",
+    force: bool = False,
 ):
     ctx = {
         "active": "discover",
@@ -37,44 +81,42 @@ async def discover(
         "candidates": [],
         "error": None,
         "loading": False,
+        "cache_info": None,
+        "info": None,
+        "country_warning": None,
     }
 
     if not q.strip():
         return templates.TemplateResponse(request, "discover.html", ctx)
 
+    keywords = [k.strip() for k in q.split(",") if k.strip()]
+    if sources == "all":
+        src_list = list(ALL_SOURCES)
+    elif "," in sources:
+        src_list = [s.strip() for s in sources.split(",") if s.strip()]
+    else:
+        src_list = [sources]
+
     try:
-        keywords = [k.strip() for k in q.split(",") if k.strip()]
-        if sources == "all":
-            src_list = ["arxiv", "dblp", "openalex"]
-        elif "," in sources:
-            src_list = [s.strip() for s in sources.split(",") if s.strip()]
-        else:
-            src_list = [sources]
+        ranked = None
+        cache_info = None
 
-        pipeline = DiscoverPipeline()
-        result = await pipeline.run(
-            keywords=keywords,
-            sources=src_list,
-            since_year=since_year,
-            min_papers=min_papers,
-            top_n=30,
-            candidate_profile=profile,
-        )
-        ranked = result.get("ranked", [])
+        if not force:
+            cached = search_cache.get(keywords, src_list, since_year)
+            if cached:
+                ranked = cached["ranked"]
+                cache_info = cached
+                if cached["is_stale"]:
+                    background_tasks.add_task(_refresh_cache, keywords, src_list, since_year, profile)
 
-        # Auto-fallback: if no results with min_papers, retry with 1
-        if not ranked and min_papers > 1:
-            result_fallback = await DiscoverPipeline().run(
-                keywords=keywords,
-                sources=src_list,
-                since_year=since_year,
-                min_papers=1,
-                top_n=30,
-                candidate_profile=profile,
-            )
-            ranked = result_fallback.get("ranked", [])
+        if ranked is None:
+            ranked, used_fallback = await _run_pipeline(keywords, src_list, since_year, min_papers, profile)
             if ranked:
+                search_cache.set(keywords, src_list, since_year, ranked)
+            if used_fallback:
                 ctx["info"] = f"No results with min_papers={min_papers} — showing results with min_papers=1"
+
+        ctx["cache_info"] = cache_info
 
         # Post-search filter by country/institution
         if country.strip():
@@ -90,7 +132,6 @@ async def discover(
             )
         else:
             ctx["candidates"] = ranked
-            ctx["country_warning"] = None
 
     except Exception as exc:
         ctx["error"] = str(exc)

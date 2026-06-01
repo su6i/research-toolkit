@@ -1,9 +1,13 @@
 """
 Discover Pipeline — finds potential PhD supervisors by topic keywords.
 
+Sources (all run in parallel per keyword batch):
+  arxiv, dblp, semantic_scholar, openalex, hal, crossref, pubmed
+  + ieee / springer when API keys are configured
+
 Flow:
-  1. Search ArXiv + DBLP for papers matching keywords
-  2. Extract and aggregate authors
+  1. Search all selected sources in parallel (asyncio.gather)
+  2. Aggregate + merge authors across sources
   3. Filter by min-paper threshold
   4. LLM batch-scores top candidates against candidate profile
   5. Returns ranked list of potential supervisors
@@ -27,12 +31,36 @@ from src.modules.professor_scout.discovery.openalex_author_finder import (
     search_by_keywords_async as openalex_search,
     aggregate_authors as openalex_aggregate,
 )
+from src.modules.professor_scout.discovery.hal_author_finder import (
+    search_by_keywords_async as hal_search,
+    aggregate_authors as hal_aggregate,
+)
+from src.modules.professor_scout.discovery.crossref_author_finder import (
+    search_by_keywords_async as crossref_search,
+    aggregate_authors as crossref_aggregate,
+)
+from src.modules.professor_scout.discovery.pubmed_author_finder import (
+    search_by_keywords_async as pubmed_search,
+    aggregate_authors as pubmed_aggregate,
+)
+from src.modules.professor_scout.discovery.ieee_author_finder import (
+    search_by_keywords_async as ieee_search,
+    aggregate_authors as ieee_aggregate,
+    is_available as ieee_available,
+)
+from src.modules.professor_scout.discovery.springer_author_finder import (
+    search_by_keywords_async as springer_search,
+    aggregate_authors as springer_aggregate,
+    is_available as springer_available,
+)
 from src.modules.professor_scout.discovery.profile_builder import (
     merge_author_maps,
     filter_authors,
     rank_by_relevance,
 )
 from src.core.ai_handler import AIHandler
+
+ALL_SOURCES = ["arxiv", "dblp", "semantic_scholar", "openalex", "hal", "crossref", "pubmed"]
 
 
 class DiscoverPipeline:
@@ -49,81 +77,89 @@ class DiscoverPipeline:
         candidate_profile: str = "",
         categories: Optional[List[str]] = None,
     ) -> Dict:
-        """
-        Full discover pipeline. Returns:
-          {
-            "keywords": [...],
-            "papers_found": {"arxiv": N, "dblp": N},
-            "authors_found": N,
-            "ranked": [{name, affiliation, score, why, papers_count, paper_titles}]
-          }
-        """
-        sources = sources or ["arxiv", "dblp"]
-        arxiv_papers, dblp_papers, s2_papers, openalex_papers = [], [], [], []
-        arxiv_authors, dblp_authors, s2_authors, openalex_authors = {}, {}, {}, {}
+        if sources is None or "all" in sources:
+            sources = list(ALL_SOURCES)
+            if ieee_available():
+                sources.append("ieee")
+            if springer_available():
+                sources.append("springer")
 
+        # Dispatch all sources in parallel
+        tasks = {}
         if "arxiv" in sources:
-            print(f"   [ArXiv] Searching: {' '.join(keywords)} (since {since_year})...")
-            arxiv_papers = await arxiv_search(
-                keywords, since_year=since_year, max_results=100, categories=categories,
-            )
-            arxiv_authors = arxiv_aggregate(arxiv_papers)
-            print(f"   [ArXiv] {len(arxiv_papers)} papers → {len(arxiv_authors)} unique authors")
-
+            tasks["arxiv"] = arxiv_search(keywords, since_year=since_year, max_results=100, categories=categories)
         if "dblp" in sources:
-            print(f"   [DBLP]  Searching: {' '.join(keywords)} (since {since_year})...")
-            dblp_papers = await dblp_search(keywords, since_year=since_year, max_results=100)
-            dblp_authors = dblp_aggregate(dblp_papers)
-            print(f"   [DBLP]  {len(dblp_papers)} papers → {len(dblp_authors)} unique authors")
-
+            tasks["dblp"] = dblp_search(keywords, since_year=since_year, max_results=100)
         if "semantic_scholar" in sources:
-            print(f"   [S2]    Searching: {' '.join(keywords)} (since {since_year})...")
-            s2_papers = await s2_search(keywords, since_year=since_year, max_results=100)
-            s2_authors = s2_aggregate(s2_papers)
-            print(f"   [S2]    {len(s2_papers)} papers → {len(s2_authors)} unique authors")
-
+            tasks["semantic_scholar"] = s2_search(keywords, since_year=since_year, max_results=100)
         if "openalex" in sources:
-            print(f"   [OA]    Searching: {' '.join(keywords)} (since {since_year})...")
-            openalex_papers = await openalex_search(keywords, since_year=since_year, max_results=200)
-            openalex_authors = openalex_aggregate(openalex_papers)
-            print(f"   [OA]    {len(openalex_papers)} papers → {len(openalex_authors)} unique authors")
+            tasks["openalex"] = openalex_search(keywords, since_year=since_year, max_results=200)
+        if "hal" in sources:
+            tasks["hal"] = hal_search(keywords, since_year=since_year, max_results=200)
+        if "crossref" in sources:
+            tasks["crossref"] = crossref_search(keywords, since_year=since_year, max_results=200)
+        if "pubmed" in sources:
+            tasks["pubmed"] = pubmed_search(keywords, since_year=since_year, max_results=100)
+        if "ieee" in sources and ieee_available():
+            tasks["ieee"] = ieee_search(keywords, since_year=since_year, max_results=100)
+        if "springer" in sources and springer_available():
+            tasks["springer"] = springer_search(keywords, since_year=since_year, max_results=100)
 
-        merged = merge_author_maps(arxiv_authors, dblp_authors, s2_authors, openalex_authors)
+        print(f"   [Pipeline] Searching {len(tasks)} sources in parallel: {', '.join(tasks)}")
+        results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+
+        papers_by_source: Dict[str, list] = {}
+        for name, result in zip(tasks.keys(), results):
+            if isinstance(result, Exception):
+                print(f"   [{name.upper()}] ERROR: {result}")
+                papers_by_source[name] = []
+            else:
+                papers_by_source[name] = result or []
+                print(f"   [{name.upper():18}] {len(papers_by_source[name])} papers")
+
+        # Aggregate each source's papers into author maps
+        aggregators = {
+            "arxiv":            arxiv_aggregate,
+            "dblp":             dblp_aggregate,
+            "semantic_scholar": s2_aggregate,
+            "openalex":         openalex_aggregate,
+            "hal":              hal_aggregate,
+            "crossref":         crossref_aggregate,
+            "pubmed":           pubmed_aggregate,
+            "ieee":             ieee_aggregate,
+            "springer":         springer_aggregate,
+        }
+        author_maps = []
+        for src, papers in papers_by_source.items():
+            if papers:
+                author_maps.append(aggregators[src](papers))
+
+        merged = merge_author_maps(*author_maps) if author_maps else {}
         candidates = filter_authors(merged, min_papers=min_papers, top_n=30)
 
-        print(f"\n   Merged: {len(merged)} unique authors total")
-        print(f"   After min_papers={min_papers} filter: {len(candidates)} candidates")
+        print(f"\n   Merged: {len(merged)} unique authors — {len(candidates)} pass min_papers={min_papers}")
+
+        papers_found = {src: len(p) for src, p in papers_by_source.items()}
 
         if not candidates:
             return {
                 "keywords": keywords,
-                "papers_found": {
-                    "arxiv": len(arxiv_papers), "dblp": len(dblp_papers),
-                    "semantic_scholar": len(s2_papers), "openalex": len(openalex_papers),
-                },
+                "papers_found": papers_found,
                 "authors_found": len(merged),
                 "ranked": [],
                 "note": "No candidates passed the min_papers filter. Try --min-papers 1.",
             }
 
         if candidate_profile:
-            print(f"\n   Scoring top {min(len(candidates), 30)} candidates with LLM...")
-            ranked = await rank_by_relevance(
-                candidates, keywords, candidate_profile, ai=self.ai
-            )
+            print(f"   Scoring top {min(len(candidates), 30)} candidates with LLM...")
+            ranked = await rank_by_relevance(candidates, keywords, candidate_profile, ai=self.ai)
         else:
-            print("\n   No candidate profile provided — sorting by paper count only.")
-            ranked = [
-                {**c, "score": 0.0, "why": "No profile provided for scoring"}
-                for c in candidates
-            ]
+            print("   No profile — sorting by paper count only.")
+            ranked = [{**c, "score": 0.0, "why": "No profile provided"} for c in candidates]
 
         return {
             "keywords": keywords,
-            "papers_found": {
-                "arxiv": len(arxiv_papers), "dblp": len(dblp_papers),
-                "semantic_scholar": len(s2_papers), "openalex": len(openalex_papers),
-            },
+            "papers_found": papers_found,
             "authors_found": len(merged),
             "ranked": ranked[:top_n],
         }

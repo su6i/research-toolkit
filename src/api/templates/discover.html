@@ -25,11 +25,14 @@
         <div>
           <label>Sources</label>
           <select name="sources">
-            <option value="all"          {% if sources == 'all'          %}selected{% endif %}>All (ArXiv + DBLP + OpenAlex)</option>
-            <option value="arxiv,dblp"   {% if sources == 'arxiv,dblp'   %}selected{% endif %}>ArXiv + DBLP (CS / ML)</option>
-            <option value="openalex"     {% if sources == 'openalex'     %}selected{% endif %}>OpenAlex (social science, policy, economics)</option>
-            <option value="arxiv"        {% if sources == 'arxiv'        %}selected{% endif %}>ArXiv only</option>
-            <option value="dblp"         {% if sources == 'dblp'         %}selected{% endif %}>DBLP only</option>
+            <option value="all"               {% if sources == 'all'               %}selected{% endif %}>All sources (7+ databases)</option>
+            <option value="arxiv,dblp"        {% if sources == 'arxiv,dblp'        %}selected{% endif %}>ArXiv + DBLP (CS / ML)</option>
+            <option value="openalex,hal"      {% if sources == 'openalex,hal'      %}selected{% endif %}>OpenAlex + HAL (policy, social science)</option>
+            <option value="crossref,pubmed"   {% if sources == 'crossref,pubmed'   %}selected{% endif %}>CrossRef + PubMed (all journals, health)</option>
+            <option value="arxiv"             {% if sources == 'arxiv'             %}selected{% endif %}>ArXiv only</option>
+            <option value="dblp"              {% if sources == 'dblp'              %}selected{% endif %}>DBLP only</option>
+            <option value="openalex"          {% if sources == 'openalex'          %}selected{% endif %}>OpenAlex only</option>
+            <option value="hal"               {% if sources == 'hal'               %}selected{% endif %}>HAL only (France)</option>
           </select>
         </div>
         <div class="form-full">
@@ -71,6 +74,19 @@
     <div class="alert alert-error">{{ error }}</div>
   {% endif %}
 
+  {% if cache_info %}
+    <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center">
+      <span>
+        {% if cache_info.is_stale %}
+          📦 Cached results ({{ cache_info.age_days }} days ago) — refreshing in background
+        {% else %}
+          📦 Cached results ({{ cache_info.age_days }} days ago)
+        {% endif %}
+      </span>
+      <a href="?q={{ query|urlencode }}&sources={{ sources }}&since_year={{ since_year }}&min_papers={{ min_papers }}&lang={{ lang }}&country={{ country|urlencode }}&profile={{ profile|urlencode }}&force=1"
+         style="font-size:.8rem;color:#1e40af;white-space:nowrap">↺ Force refresh</a>
+    </div>
+  {% endif %}
   {% if country_warning %}
     <div class="alert alert-info">🔍 {{ country_warning }}</div>
   {% endif %}

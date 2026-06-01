@@ -37,7 +37,9 @@ async def fetch_json(
     retries: int = 3,
     timeout: int = 20,
     no_cache: bool = False,
+    verify_ssl: bool = True,
 ) -> Any:
+    import ssl as _ssl
     from urllib.parse import urlparse
     host = urlparse(url).netloc
     base_headers = {"User-Agent": "research-toolkit/1.0 (academic)"}
@@ -50,11 +52,16 @@ async def fetch_json(
             _log.debug("cache hit: %s", url)
             return cached
 
+    ssl_ctx = None if verify_ssl else _ssl.create_default_context()
+    if not verify_ssl and ssl_ctx:
+        ssl_ctx.check_hostname = False
+        ssl_ctx.verify_mode = _ssl.CERT_NONE
+
     for attempt in range(retries):
         await _throttle(host)
         try:
             async with aiohttp.ClientSession(headers=base_headers) as session:
-                async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
+                async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=timeout), ssl=ssl_ctx) as resp:
                     if resp.status == 429:
                         wait = 10 * (attempt + 1)
                         _log.warning("429 on %s — waiting %ds", host, wait)
