@@ -19,6 +19,10 @@ from src.modules.professor_scout.discovery.dblp_author_finder import (
     search_by_keywords_async as dblp_search,
     aggregate_authors as dblp_aggregate,
 )
+from src.modules.professor_scout.discovery.semantic_scholar_author_finder import (
+    search_by_keywords_async as s2_search,
+    aggregate_authors as s2_aggregate,
+)
 from src.modules.professor_scout.discovery.profile_builder import (
     merge_author_maps,
     filter_authors,
@@ -51,8 +55,8 @@ class DiscoverPipeline:
           }
         """
         sources = sources or ["arxiv", "dblp"]
-        arxiv_papers, dblp_papers = [], []
-        arxiv_authors, dblp_authors = {}, {}
+        arxiv_papers, dblp_papers, s2_papers = [], [], []
+        arxiv_authors, dblp_authors, s2_authors = {}, {}, {}
 
         if "arxiv" in sources:
             print(f"   [ArXiv] Searching: {' '.join(keywords)} (since {since_year})...")
@@ -68,7 +72,13 @@ class DiscoverPipeline:
             dblp_authors = dblp_aggregate(dblp_papers)
             print(f"   [DBLP]  {len(dblp_papers)} papers → {len(dblp_authors)} unique authors")
 
-        merged = merge_author_maps(arxiv_authors, dblp_authors)
+        if "semantic_scholar" in sources:
+            print(f"   [S2]    Searching: {' '.join(keywords)} (since {since_year})...")
+            s2_papers = await s2_search(keywords, since_year=since_year, max_results=100)
+            s2_authors = s2_aggregate(s2_papers)
+            print(f"   [S2]    {len(s2_papers)} papers → {len(s2_authors)} unique authors")
+
+        merged = merge_author_maps(arxiv_authors, dblp_authors, s2_authors)
         candidates = filter_authors(merged, min_papers=min_papers, top_n=30)
 
         print(f"\n   Merged: {len(merged)} unique authors total")
@@ -77,7 +87,7 @@ class DiscoverPipeline:
         if not candidates:
             return {
                 "keywords": keywords,
-                "papers_found": {"arxiv": len(arxiv_papers), "dblp": len(dblp_papers)},
+                "papers_found": {"arxiv": len(arxiv_papers), "dblp": len(dblp_papers), "semantic_scholar": len(s2_papers)},
                 "authors_found": len(merged),
                 "ranked": [],
                 "note": "No candidates passed the min_papers filter. Try --min-papers 1.",
@@ -97,7 +107,7 @@ class DiscoverPipeline:
 
         return {
             "keywords": keywords,
-            "papers_found": {"arxiv": len(arxiv_papers), "dblp": len(dblp_papers)},
+            "papers_found": {"arxiv": len(arxiv_papers), "dblp": len(dblp_papers), "semantic_scholar": len(s2_papers)},
             "authors_found": len(merged),
             "ranked": ranked[:top_n],
         }

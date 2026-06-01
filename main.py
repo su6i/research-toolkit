@@ -132,9 +132,10 @@ async def main():
     )
     discover_parser.add_argument("--keywords", nargs="+", required=True,
                                  help="Topic keywords (e.g. MARL portfolio optimization sentiment)")
-    discover_parser.add_argument("--sources", nargs="+", choices=["arxiv", "dblp"],
+    discover_parser.add_argument("--sources", nargs="+",
+                                 choices=["arxiv", "dblp", "semantic_scholar"],
                                  default=["arxiv", "dblp"],
-                                 help="Sources to search (default: arxiv dblp)")
+                                 help="Sources to search (default: arxiv dblp). Add semantic_scholar for finance/economics")
     discover_parser.add_argument("--since-year", type=int, default=2022,
                                  help="Include papers since this year (default: 2022)")
     discover_parser.add_argument("--min-papers", type=int, default=2,
@@ -150,6 +151,22 @@ async def main():
                                  help="Output format (default: txt). md=Markdown, xlsx=Excel")
     discover_parser.add_argument("--save", default="",
                                  help="Override output file path (default: discover_KEYWORD_DATE.txt in CWD)")
+    # Integration with research pipeline
+    discover_parser.add_argument("--pick", type=int, default=0, metavar="N",
+                                 help="After discover, immediately run research on candidate N")
+    discover_parser.add_argument("--pick-gender", choices=["M", "F"], default="M",
+                                 help="Gender for picked candidate salutation (default: M)")
+    discover_parser.add_argument("--pick-lang", choices=["fr", "en"], default="fr",
+                                 help="Email language for picked candidate (default: fr)")
+    discover_parser.add_argument("--pick-story", default="",
+                                 help="Candidate story/motivation for picked candidate email")
+    discover_parser.add_argument("--pick-email", default="",
+                                 help="Professor email for picked candidate")
+    # Export to apply tracker
+    discover_parser.add_argument("--tracking", default="",
+                                 help="Export top candidates to this tracking.json path")
+    discover_parser.add_argument("--position-id", default="",
+                                 help="Position ID key inside tracking.json")
 
     # 2. IDEA
     idea_parser = subparsers.add_parser("idea", help="Generate ideas from GitHub/YouTube/arXiv/Reddit/ProductHunt/IndieHackers")
@@ -384,6 +401,119 @@ async def run_discover(args):
     print(f"\n💾 Saved: {save_path}")
     print(f"💡 Other formats: --format md  |  --format xlsx  |  PDF: amir pdf {os.path.basename(save_path.replace(f'.{fmt}', '.md'))}")
 
+    # --- Export to tracking.json ---
+    tracking_path = getattr(args, "tracking", "")
+    position_id   = getattr(args, "position_id", "")
+    if tracking_path and position_id:
+        _export_discover_to_tracking(result.get("ranked", []), tracking_path, position_id)
+
+    ranked = result.get("ranked", [])
+    if not ranked:
+        return
+
+    # --- Integration: pick a candidate and run research pipeline ---
+    pick = getattr(args, "pick", 0)
+
+    if not pick and sys.stdin.isatty():
+        choices = [
+            f"{i}. {c['name']}  [{c.get('affiliation') or '?'}]  score={c.get('score', 0):.2f}"
+            for i, c in enumerate(ranked, 1)
+        ] + ["— Skip (do not research now)"]
+        selection = await questionary.select(
+            "Run research pipeline on which candidate?",
+            choices=choices,
+        ).ask_async()
+        if selection and not selection.startswith("—"):
+            pick = int(selection.split(".")[0])
+
+    if pick and 1 <= pick <= len(ranked):
+        candidate = ranked[pick - 1]
+        print(f"\n🔬 Running research pipeline on: {candidate['name']}...\n")
+        await _research_from_candidate(
+            candidate=candidate,
+            candidate_profile=candidate_profile,
+            gender=getattr(args, "pick_gender", "M"),
+            lang=getattr(args, "pick_lang", "fr"),
+            story=getattr(args, "pick_story", ""),
+            professor_email=getattr(args, "pick_email", ""),
+        )
+
+
+async def _research_from_candidate(
+    candidate: dict,
+    candidate_profile: str,
+    gender: str = "M",
+    lang: str = "fr",
+    story: str = "",
+    professor_email: str = "",
+):
+    """Run the full research pipeline on a candidate discovered via discover."""
+    from src.modules.professor_scout.research_pipeline import ResearchPipeline, print_result
+
+    pipeline = ResearchPipeline()
+    result = await pipeline.run(
+        professor_name=candidate["name"],
+        institution=candidate.get("affiliation", ""),
+        email=professor_email,
+        gender=gender,
+        candidate_profile=candidate_profile,
+        candidate_story=story,
+        lang=lang,
+    )
+    print_result(result)
+
+    if result.get("email_body") and sys.stdin.isatty():
+        import json as _json
+        save = await questionary.confirm("Save email draft to file?").ask_async()
+        if save:
+            safe_name = candidate["name"].replace(" ", "_")
+            out_path = f"output/email_draft_{safe_name}.txt"
+            os.makedirs("output", exist_ok=True)
+            with open(out_path, "w") as f:
+                f.write(f"Subject: {result.get('email_subject', '')}\n\n")
+                f.write(result["email_body"])
+            print(f"💾 Saved to {out_path}")
+
+
+def _export_discover_to_tracking(ranked: list, tracking_path: str, position_id: str):
+    """Append discover results as candidate_supervisors in tracking.json."""
+    import json as _json
+    from datetime import date
+
+    try:
+        with open(os.path.expanduser(tracking_path)) as f:
+            data = _json.load(f)
+    except (FileNotFoundError, _json.JSONDecodeError):
+        data = {}
+
+    if position_id not in data:
+        data[position_id] = {}
+
+    candidates = [
+        {
+            "name": c["name"],
+            "affiliation": c.get("affiliation", ""),
+            "score": c.get("score", 0.0),
+            "why": c.get("why", ""),
+            "papers_count": c.get("papers_count", 0),
+            "key_papers": c.get("paper_titles", [])[:3],
+            "sources": c.get("sources", []),
+            "status": "discovered",
+            "discovered_date": date.today().isoformat(),
+        }
+        for c in ranked
+    ]
+
+    existing = data[position_id].get("candidate_supervisors", [])
+    existing_names = {e["name"] for e in existing}
+    new_entries = [c for c in candidates if c["name"] not in existing_names]
+    data[position_id]["candidate_supervisors"] = existing + new_entries
+
+    with open(os.path.expanduser(tracking_path), "w") as f:
+        _json.dump(data, f, ensure_ascii=False, indent=2)
+
+    print(f"\n📎 {len(new_entries)} candidates exported to {tracking_path} [{position_id}]")
+
 
 def _print_discover_result(result: dict):
     keywords = " + ".join(result.get("keywords", []))
@@ -394,7 +524,9 @@ def _print_discover_result(result: dict):
     print(f"\n{'='*60}")
     print(f"  DISCOVER — {keywords}")
     print(f"{'='*60}")
-    print(f"  ArXiv: {arxiv_n} papers | DBLP: {dblp_n} papers")
+    s2_n = result["papers_found"].get("semantic_scholar", 0)
+    sources_line = f"ArXiv: {arxiv_n} | DBLP: {dblp_n}" + (f" | S2: {s2_n}" if s2_n else "")
+    print(f"  {sources_line} papers")
     print(f"  Unique authors found: {result['authors_found']}")
     print(f"  Top {len(ranked)} candidates:\n")
 
