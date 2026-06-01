@@ -311,7 +311,7 @@ async def run_research(args):
 
     # Load candidate profile
     profile_path = getattr(args, "profile", "") or \
-        os.path.expanduser("~/@-Amir/Apply/2026-2027/context/search_profile.md")
+        os.getenv("CANDIDATE_PROFILE_PATH", "")
     candidate_profile = load_profile(profile_path)
 
     if not candidate_profile:
@@ -355,7 +355,7 @@ async def run_discover(args):
     from datetime import date
 
     profile_path = getattr(args, "profile", "") or \
-        os.path.expanduser("~/@-Amir/Apply/2026-2027/context/search_profile.md")
+        os.getenv("CANDIDATE_PROFILE_PATH", "")
     candidate_profile = load_profile(profile_path)
     if not candidate_profile:
         print("⚠️  No candidate profile loaded — results will be ranked by paper count only.")

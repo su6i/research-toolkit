@@ -1,24 +1,43 @@
 """
 ArXiv scraper — fetches preprints via the free ArXiv Atom API.
-No authentication required.
+Uses shared async http_client with rate limiting.
 """
-import requests
+import asyncio
 import xml.etree.ElementTree as ET
-from typing import List, Dict
 from datetime import datetime
+from typing import Dict, List
+
+from src.core.http_client import fetch_text
 
 
-ARXIV_API = "http://export.arxiv.org/api/query"
+ARXIV_API = "https://export.arxiv.org/api/query"
 ARXIV_NS = "http://www.w3.org/2005/Atom"
 CURRENT_YEAR = datetime.now().year
 
 
 def _last_name(full_name: str) -> str:
-    """Extract last name for ArXiv query (e.g. 'Vianney Perchet' → 'Perchet_V')."""
     parts = full_name.strip().split()
     if len(parts) >= 2:
         return f"{parts[-1]}_{parts[0][0]}"
     return parts[0]
+
+
+async def fetch_publications_async(
+    professor_name: str,
+    since_year: int = CURRENT_YEAR - 5,
+    max_results: int = 40,
+) -> List[Dict]:
+    params = {
+        "search_query": f"au:{_last_name(professor_name)}",
+        "start": 0,
+        "max_results": max_results,
+        "sortBy": "submittedDate",
+        "sortOrder": "descending",
+    }
+    text = await fetch_text(ARXIV_API, params=params)
+    if not text:
+        return []
+    return _parse_feed(text, since_year)
 
 
 def fetch_publications(
@@ -26,24 +45,14 @@ def fetch_publications(
     since_year: int = CURRENT_YEAR - 5,
     max_results: int = 40,
 ) -> List[Dict]:
-    """
-    Returns list of ArXiv preprints by professor_name since since_year.
-    Each item: {title, year, venue, venue_type, url, authors, abstract}
-    """
-    query = f"au:{_last_name(professor_name)}"
-    params = {
-        "search_query": query,
-        "start": 0,
-        "max_results": max_results,
-        "sortBy": "submittedDate",
-        "sortOrder": "descending",
-    }
+    return asyncio.run(fetch_publications_async(professor_name, since_year, max_results))
+
+
+def _parse_feed(text: str, since_year: int) -> List[Dict]:
     try:
-        resp = requests.get(ARXIV_API, params=params, timeout=15)
-        resp.raise_for_status()
-        root = ET.fromstring(resp.text)
-    except Exception as e:
-        print(f"[ArXiv] Error fetching '{professor_name}': {e}")
+        root = ET.fromstring(text)
+    except ET.ParseError as e:
+        print(f"[ArXiv] XML parse error: {e}")
         return []
 
     ns = {"atom": ARXIV_NS}
@@ -85,6 +94,5 @@ def fetch_publications(
 
 
 def format_paper(p: Dict) -> str:
-    abstract = p.get("abstract", "")
-    snippet = f" — {abstract[:120]}…" if abstract else ""
+    snippet = f" — {p['abstract'][:120]}…" if p.get("abstract") else ""
     return f"- {p['title']} — arXiv, {p['year']}{snippet}"

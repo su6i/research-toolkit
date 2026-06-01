@@ -1,14 +1,28 @@
 """
 DBLP scraper — fetches publications via the free DBLP JSON API.
-No authentication required. Filters to a given year range.
+Uses shared async http_client with rate limiting.
 """
-import requests
-from typing import List, Dict
+import asyncio
 from datetime import datetime
+from typing import Dict, List
+
+from src.core.http_client import fetch_json
 
 
 DBLP_API = "https://dblp.org/search/publ/api"
 CURRENT_YEAR = datetime.now().year
+
+
+async def fetch_publications_async(
+    professor_name: str,
+    since_year: int = CURRENT_YEAR - 5,
+    max_results: int = 80,
+) -> List[Dict]:
+    params = {"q": professor_name, "format": "json", "h": max_results, "f": 0}
+    data = await fetch_json(DBLP_API, params=params)
+    if not data:
+        return []
+    return _parse_hits(data, since_year)
 
 
 def fetch_publications(
@@ -16,40 +30,24 @@ def fetch_publications(
     since_year: int = CURRENT_YEAR - 5,
     max_results: int = 80,
 ) -> List[Dict]:
-    """
-    Returns list of papers published by professor_name since since_year.
-    Each item: {title, year, venue, venue_type, url, authors}
-    """
-    params = {
-        "q": professor_name,
-        "format": "json",
-        "h": max_results,
-        "f": 0,
-    }
-    try:
-        resp = requests.get(DBLP_API, params=params, timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
-    except Exception as e:
-        print(f"[DBLP] Error fetching '{professor_name}': {e}")
-        return []
+    return asyncio.run(fetch_publications_async(professor_name, since_year, max_results))
 
-    hits = data.get("result", {}).get("hits", {}).get("hit", [])
+
+def _parse_hits(data: dict, since_year: int) -> List[Dict]:
+    hits = data.get("result", {}).get("hits", {}).get("hit", []) or []
     papers = []
 
     for hit in hits:
         info = hit.get("info", {})
-        year = int(info.get("year", 0))
+        year = int(info.get("year", 0) or 0)
         if year < since_year:
             continue
 
-        # Extract authors
-        authors_raw = info.get("authors", {}).get("author", [])
+        authors_raw = info.get("authors", {}).get("author", []) or []
         if isinstance(authors_raw, dict):
             authors_raw = [authors_raw]
         authors = [a.get("text", "") if isinstance(a, dict) else a for a in authors_raw]
 
-        # Venue type (Conference / Journal / informal)
         venue_type = info.get("type", "")
         if "Conference" in venue_type:
             venue_type = "conference"
@@ -69,26 +67,15 @@ def fetch_publications(
             "authors": authors,
         })
 
-    # Sort by year descending
     papers.sort(key=lambda p: p["year"], reverse=True)
     return papers
 
 
 def filter_relevant(papers: List[Dict], keywords: List[str]) -> List[Dict]:
-    """
-    Keeps papers whose title contains at least one keyword (case-insensitive).
-    Useful for pre-filtering before sending to LLM.
-    """
     kw_lower = [k.lower() for k in keywords]
-    result = []
-    for p in papers:
-        title = p["title"].lower()
-        if any(k in title for k in kw_lower):
-            result.append(p)
-    return result
+    return [p for p in papers if any(k in p["title"].lower() for k in kw_lower)]
 
 
 def format_paper(p: Dict) -> str:
-    """Single-line representation for prompts."""
     venue = f"{p['venue']} ({p['venue_type']})" if p["venue"] else p["venue_type"]
     return f"- {p['title']} — {venue}, {p['year']}"

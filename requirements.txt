@@ -1,26 +1,46 @@
-requests
-beautifulsoup4
-python-dotenv
-PyYAML
-playwright
-fastapi
-uvicorn
-argcomplete
-questionary
-PyPDF2
-pdfminer.six
-google-genai
-openai
-edge-tts
-pydub
-duckduckgo-search
-pyperclip
-# idea_generator connectors
-aiohttp
-praw
+# Core
+requests>=2.31.0,<3
+aiohttp>=3.9.0,<4
+beautifulsoup4>=4.12.0,<5
+python-dotenv>=1.0.0,<2
+PyYAML>=6.0,<7
+
+# AI / LLM
+google-genai>=0.3.0
+openai>=1.30.0,<2
+
+# Web scraping
+playwright>=1.40.0
+
+# API / Server
+fastapi>=0.110.0,<1
+uvicorn>=0.27.0,<1
+argcomplete>=3.2.0,<4
+
+# Interactive CLI
+questionary>=2.0.0,<3
+
+# PDF parsing
+PyPDF2>=3.0.0,<4
+pdfminer.six>=20221105
+
+# TTS
+edge-tts>=6.1.0,<7
+pydub>=0.25.0,<1
+
+# Search
+duckduckgo-search>=5.0.0,<7
+
+# Clipboard
+pyperclip>=1.8.0,<2
+
+# Reddit connector
+praw>=7.7.0,<8
+
 # Multi-Agent RAG
-chromadb
-sentence-transformers
-rank-bm25
-# discover output formats
-openpyxl
+chromadb>=0.4.0,<1
+sentence-transformers>=2.6.0,<4
+rank-bm25>=0.2.2,<1
+
+# Discover output formats
+openpyxl>=3.1.0,<4

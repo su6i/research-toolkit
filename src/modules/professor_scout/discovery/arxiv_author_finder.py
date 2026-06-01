@@ -1,29 +1,26 @@
 """
 ArXiv Author Finder — searches papers by topic keywords and extracts authors.
-Uses the free ArXiv Atom API (no authentication required).
+Uses shared async http_client with rate limiting + retry.
 """
-import requests
+import asyncio
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from typing import Dict, List, Optional
 
-ARXIV_API = "http://export.arxiv.org/api/query"
+from src.core.http_client import fetch_text
+
+
+ARXIV_API = "https://export.arxiv.org/api/query"
 ARXIV_NS = "http://www.w3.org/2005/Atom"
 ARXIV_EXT_NS = "http://arxiv.org/schemas/atom"
 
 
-def search_by_keywords(
+async def search_by_keywords_async(
     keywords: List[str],
     since_year: int = 2022,
     max_results: int = 100,
     categories: Optional[List[str]] = None,
 ) -> List[Dict]:
-    """
-    Search ArXiv by topic keywords. Returns papers with per-author affiliation.
-
-    Each item: {title, year, venue, url, abstract, authors: [{name, affiliation}]}
-    """
-    # Build "all:kw1 AND all:kw2 ..." — most reliable cross-field search
     kw_parts = " AND ".join(
         f'all:"{kw}"' if " " in kw else f"all:{kw}" for kw in keywords
     )
@@ -40,25 +37,14 @@ def search_by_keywords(
         "sortOrder": "descending",
     }
 
-    headers = {"User-Agent": "research-toolkit/1.0 (academic; mailto:research@toolkit.local)"}
-    for attempt in range(3):
-        try:
-            if attempt > 0:
-                import time
-                time.sleep(5 * attempt)
-            resp = requests.get(ARXIV_API, params=params, timeout=20, headers=headers)
-            if resp.status_code == 429:
-                import time
-                time.sleep(10)
-                continue
-            resp.raise_for_status()
-            root = ET.fromstring(resp.text)
-            break
-        except Exception as e:
-            if attempt == 2:
-                print(f"[ArXiv:finder] Error after retries: {e}")
-                return []
-    else:
+    text = await fetch_text(ARXIV_API, params=params)
+    if not text:
+        return []
+
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as e:
+        print(f"[ArXiv:finder] XML parse error: {e}")
         return []
 
     ns = {"atom": ARXIV_NS, "arxiv": ARXIV_EXT_NS}
@@ -101,36 +87,34 @@ def search_by_keywords(
     return papers
 
 
+def search_by_keywords(
+    keywords: List[str],
+    since_year: int = 2022,
+    max_results: int = 100,
+    categories: Optional[List[str]] = None,
+) -> List[Dict]:
+    return asyncio.run(search_by_keywords_async(keywords, since_year, max_results, categories))
+
+
 def aggregate_authors(papers: List[Dict]) -> Dict[str, Dict]:
-    """
-    Group papers by author. Returns {normalized_name → author_entry}.
-
-    author_entry keys: name, papers_count, affiliation, paper_titles, years, source
-    """
     author_map: Dict[str, Dict] = defaultdict(lambda: {
-        "name": "",
-        "papers_count": 0,
-        "affiliation": "",
-        "paper_titles": [],
-        "years": [],
-        "source": "arxiv",
+        "name": "", "papers_count": 0, "affiliation": "",
+        "paper_titles": [], "years": [], "source": "arxiv",
     })
-
     for paper in papers:
         for author in paper.get("authors", []):
             name = author["name"].strip()
             if not name:
                 continue
             key = _normalize_name(name)
-            entry = author_map[key]
-            if not entry["name"]:
-                entry["name"] = name
-            entry["papers_count"] += 1
-            if author.get("affiliation") and not entry["affiliation"]:
-                entry["affiliation"] = author["affiliation"]
-            entry["paper_titles"].append(paper["title"])
-            entry["years"].append(paper["year"])
-
+            e = author_map[key]
+            if not e["name"]:
+                e["name"] = name
+            e["papers_count"] += 1
+            if author.get("affiliation") and not e["affiliation"]:
+                e["affiliation"] = author["affiliation"]
+            e["paper_titles"].append(paper["title"])
+            e["years"].append(paper["year"])
     return dict(author_map)
 
 

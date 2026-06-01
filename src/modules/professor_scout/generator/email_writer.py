@@ -17,10 +17,37 @@ Structure (3 short paragraphs, 200-260 words total):
   P2: Connect your direction to the gap — one concrete example from your work
   P3: Practical closing (funding, attachments)
 """
+import os
 import asyncio
 from typing import Dict, List
 
 from src.core.ai_handler import AIHandler
+
+
+def _candidate_info() -> Dict[str, str]:
+    """Load candidate identity from env vars with empty fallbacks."""
+    return {
+        "name":       os.getenv("CANDIDATE_NAME", ""),
+        "email":      os.getenv("CANDIDATE_EMAIL", ""),
+        "linkedin":   os.getenv("CANDIDATE_LINKEDIN", ""),
+        "degree":     os.getenv("CANDIDATE_DEGREE", ""),
+        "university": os.getenv("CANDIDATE_UNIVERSITY", ""),
+        "location":   os.getenv("CANDIDATE_LOCATION", ""),
+    }
+
+
+def _signature_fr(c: Dict[str, str]) -> str:
+    lines = [c["name"]]
+    if c["degree"] and c["university"]:
+        lines.append(f"{c['degree']} — {c['university']}")
+    parts = [p for p in [c["email"], c["linkedin"], c["location"]] if p]
+    if parts:
+        lines.append(" | ".join(parts))
+    return "\\n".join(lines)
+
+
+def _signature_en(c: Dict[str, str]) -> str:
+    return _signature_fr(c)
 
 
 SYSTEM_PROMPT_FR = """Tu es un expert en rédaction de cold emails pour candidatures PhD.
@@ -35,8 +62,8 @@ Output ONLY the email body. No JSON. No markdown headers."""
 
 EMAIL_PROMPT_FR = """## Données
 
-Candidat : Amir SHIRALI POUR — Master Informatique, Université de Montpellier (2024–2025)
-Email : sushiant60@gmail.com | LinkedIn : linkedin.com/in/su6i | Grenoble, mobile en France
+Candidat : {candidate_name} — {candidate_degree}, {candidate_university}
+{candidate_contact}
 
 Superviseur : {salutation} — {institution}
 
@@ -58,7 +85,7 @@ Superviseur : {salutation} — {institution}
 3. P2 : connecte la direction du candidat au gap — UN seul exemple concret, pas de liste
 4. P3 : clôture pratique — financement, pièces jointes (CV + relevés)
 5. 200-260 mots maximum
-6. Signature : "Amir SHIRALI POUR\\nMaster Informatique — Université de Montpellier\\nsushiant60@gmail.com | linkedin.com/in/su6i\\nGrenoble, mobile en France"
+6. Signature : "{signature}"
 7. INTERDIT : "je me permets", "je suis passionné", "vos travaux m'ont inspiré", listes de chiffres
 8. Citer AU MOINS un paper avec titre exact entre guillemets + venue + année
 
@@ -66,8 +93,8 @@ Superviseur : {salutation} — {institution}
 
 EMAIL_PROMPT_EN = """## Data
 
-Candidate: Amir SHIRALI POUR — Master in Computer Science, University of Montpellier (2024–2025)
-Email: sushiant60@gmail.com | LinkedIn: linkedin.com/in/su6i | Grenoble, France (mobile)
+Candidate: {candidate_name} — {candidate_degree}, {candidate_university}
+{candidate_contact}
 
 Supervisor: {salutation} — {institution}
 
@@ -89,7 +116,7 @@ Supervisor: {salutation} — {institution}
 3. P2: connect candidate's direction to the gap — ONE concrete example, no lists
 4. P3: practical closing — funding, attachments (CV + transcripts)
 5. 200-260 words maximum
-6. Signature: "Amir SHIRALI POUR\\nMaster in Computer Science — University of Montpellier\\nsushiant60@gmail.com | linkedin.com/in/su6i\\nGrenoble, France (mobile)"
+6. Signature: "{signature}"
 7. FORBIDDEN: "I am passionate about", "your work inspired me", stacking statistics,
    listing project names without explaining the research insight
 8. Cite AT LEAST one paper with exact title in quotes + venue + year
@@ -123,11 +150,15 @@ async def generate_email(
     if ai is None:
         ai = AIHandler()
 
-    # Use story if provided, otherwise extract from profile
+    c = _candidate_info()
     story = candidate_story or candidate_profile[:600]
 
+    contact_parts = [p for p in [c["email"], c["linkedin"], c["location"]] if p]
+    contact_line = " | ".join(contact_parts) if contact_parts else ""
+
     template = EMAIL_PROMPT_FR if lang == "fr" else EMAIL_PROMPT_EN
-    system = SYSTEM_PROMPT_FR if lang == "fr" else SYSTEM_PROMPT_EN
+    system   = SYSTEM_PROMPT_FR if lang == "fr" else SYSTEM_PROMPT_EN
+    sig      = _signature_fr(c) if lang == "fr" else _signature_en(c)
 
     prompt = template.format(
         salutation=salutation,
@@ -136,44 +167,48 @@ async def generate_email(
         email_angle=email_angle,
         papers_block=_format_papers(papers_to_cite),
         candidate_story=story,
+        candidate_name=c["name"] or "Candidate",
+        candidate_degree=c["degree"] or "",
+        candidate_university=c["university"] or "",
+        candidate_contact=contact_line,
+        signature=sig,
     )
 
     body = await ai.generate_response(prompt, system_instruction=system)
     return body.strip()
 
 
-def _build_subject(professor_name: str, context: str, lang: str, research_gap: str) -> str:
-    """Build a short, non-generic subject line."""
-    last = professor_name.strip().split()[-1]
+def build_subject(professor_name: str, context: str, lang: str) -> str:
+    c = _candidate_info()
+    name = c["name"] or "Candidate"
     if lang == "fr":
-        return f"Candidature thèse PhD — {context or 'IA & Finance'} — Amir SHIRALI POUR"
-    else:
-        return f"PhD application — {context or 'AI & Finance'} — Amir SHIRALI POUR"
+        return f"Candidature thèse PhD — {context or 'IA & Finance'} — {name}"
+    return f"PhD application — {context or 'AI & Finance'} — {name}"
 
 
 def validate_email(body: str, salutation: str) -> List[str]:
+    c = _candidate_info()
     issues = []
 
     if not body.strip().startswith(salutation):
         issues.append(f"❌ Ne commence pas par '{salutation}'")
 
-    forbidden = [
-        ("je me permets", "opening trop formel/robotique"),
-        ("I am writing to express", "opening robotique"),
-        ("vos travaux m'ont inspiré", "générique"),
-        ("your work inspired me", "générique"),
-        ("je suis passionné", "générique"),
-        ("I am passionate", "générique"),
-        ("M2 Informatique", "utiliser 'Master Informatique'"),
-        ("emasalari@gmail.com", "mauvais email — utiliser sushiant60@gmail.com"),
-        ("Madame, Monsieur", "salutation générique"),
+    forbidden_generic = [
+        ("je me permets",               "opening trop formel/robotique"),
+        ("I am writing to express",      "opening robotique"),
+        ("vos travaux m'ont inspiré",    "générique"),
+        ("your work inspired me",        "générique"),
+        ("je suis passionné",            "générique"),
+        ("I am passionate",              "générique"),
+        ("M2 Informatique",              "utiliser 'Master Informatique'"),
+        ("Madame, Monsieur",             "salutation générique"),
     ]
-    for phrase, reason in forbidden:
+    for phrase, reason in forbidden_generic:
         if phrase.lower() in body.lower():
             issues.append(f"❌ '{phrase}' trouvé — {reason}")
 
-    if "sushiant60@gmail.com" not in body:
-        issues.append("❌ Signature email manquante (sushiant60@gmail.com)")
+    if c["email"] and c["email"] not in body:
+        issues.append(f"❌ Signature email manquante ({c['email']})")
 
     import re
     years = re.findall(r'\b(202[0-9]|201[5-9])\b', body)

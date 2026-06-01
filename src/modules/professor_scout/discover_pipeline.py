@@ -12,11 +12,11 @@ import asyncio
 from typing import Dict, List, Optional
 
 from src.modules.professor_scout.discovery.arxiv_author_finder import (
-    search_by_keywords as arxiv_search,
+    search_by_keywords_async as arxiv_search,
     aggregate_authors as arxiv_aggregate,
 )
 from src.modules.professor_scout.discovery.dblp_author_finder import (
-    search_by_keywords as dblp_search,
+    search_by_keywords_async as dblp_search,
     aggregate_authors as dblp_aggregate,
 )
 from src.modules.professor_scout.discovery.profile_builder import (
@@ -56,22 +56,15 @@ class DiscoverPipeline:
 
         if "arxiv" in sources:
             print(f"   [ArXiv] Searching: {' '.join(keywords)} (since {since_year})...")
-            arxiv_papers = await asyncio.get_event_loop().run_in_executor(
-                None,
-                lambda: arxiv_search(
-                    keywords, since_year=since_year, max_results=100,
-                    categories=categories,
-                ),
+            arxiv_papers = await arxiv_search(
+                keywords, since_year=since_year, max_results=100, categories=categories,
             )
             arxiv_authors = arxiv_aggregate(arxiv_papers)
             print(f"   [ArXiv] {len(arxiv_papers)} papers → {len(arxiv_authors)} unique authors")
 
         if "dblp" in sources:
             print(f"   [DBLP]  Searching: {' '.join(keywords)} (since {since_year})...")
-            dblp_papers = await asyncio.get_event_loop().run_in_executor(
-                None,
-                lambda: dblp_search(keywords, since_year=since_year, max_results=100),
-            )
+            dblp_papers = await dblp_search(keywords, since_year=since_year, max_results=100)
             dblp_authors = dblp_aggregate(dblp_papers)
             print(f"   [DBLP]  {len(dblp_papers)} papers → {len(dblp_authors)} unique authors")
 

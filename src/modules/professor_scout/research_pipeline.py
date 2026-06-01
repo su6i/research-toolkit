@@ -33,6 +33,7 @@ from src.modules.professor_scout.analyzer.overlap_analyzer import analyze as ana
 from src.modules.professor_scout.generator.email_writer import (
     generate_email,
     validate_email,
+    build_subject,
 )
 from src.core.ai_handler import AIHandler
 
@@ -161,7 +162,7 @@ class ResearchPipeline:
         result = {
             "supervisor": supervisor,
             "email_body": email_body,
-            "email_subject": _build_subject(professor_name, context, lang),
+            "email_subject": build_subject(professor_name, context, lang),
             "validation": issues,
             "papers": all_papers,
             "papers_cited": papers_to_cite,
@@ -181,18 +182,7 @@ def _build_salutation(professor_name: str, gender: str, lang: str) -> str:
         title = "Monsieur" if gender == "M" else "Madame"
         return f"{title} {last_name}"
     else:
-        title = "Dear Prof." if gender in ("M", "F") else "Dear Prof."
-        return f"{title} {last_name}"
-
-
-def _build_subject(professor_name: str, context: str, lang: str) -> str:
-    last_name = professor_name.strip().split()[-1]
-    if lang == "fr":
-        prog = f" — {context}" if context else ""
-        return f"Candidature thèse — MARL pour marchés financiers{prog} — Amir SHIRALI POUR"
-    else:
-        prog = f" — {context}" if context else ""
-        return f"PhD application — MARL for financial markets{prog} — Amir SHIRALI POUR"
+        return f"Dear Prof. {last_name}"
 
 
 def _extract_areas(papers: list) -> list:

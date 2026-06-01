@@ -10,12 +10,12 @@ __pycache__/
 .venv/
 venv/
 
-# Data & vectors (large binary files)
-data/vectors/
-data/*.sqlite
-data/database.sqlite
-data/ideas.sqlite
-data/auth_state.json
+# Data & vectors — local only, never commit
+data/
+!data/.gitkeep
+
+# Config with personal data
+config.yaml
 
 # OS
 .DS_Store
