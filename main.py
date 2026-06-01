@@ -97,6 +97,29 @@ async def main():
     # 1. SCOUT
     scout_parser = subparsers.add_parser("scout", help="Find and analyze professors")
     scout_parser.add_argument("--professor", type=str, help="Professor name")
+
+    # 1b. RESEARCH — professor research pipeline (publications → overlap → email)
+    research_parser = subparsers.add_parser(
+        "research",
+        help="Research a professor: fetch papers, analyze overlap, generate email"
+    )
+    research_parser.add_argument("--professor", required=True, help="Professor full name")
+    research_parser.add_argument("--institution", default="", help="Institution / lab name")
+    research_parser.add_argument("--email", default="", help="Professor email address")
+    research_parser.add_argument("--gender", choices=["M", "F"], default="M",
+                                 help="Gender for salutation (M=Monsieur, F=Madame)")
+    research_parser.add_argument("--context", default="",
+                                 help="Programme / context (e.g. 'MAQi programme')")
+    research_parser.add_argument("--profile", default="",
+                                 help="Path to candidate profile markdown file")
+    research_parser.add_argument("--lang", choices=["fr", "en"], default="fr",
+                                 help="Email language (default: fr)")
+    research_parser.add_argument("--since-year", type=int, default=2021,
+                                 help="Fetch papers since this year (default: 2021)")
+    research_parser.add_argument("--tracking", default="",
+                                 help="Path to tracking.json to update with supervisor data")
+    research_parser.add_argument("--position-id", default="",
+                                 help="Position ID in tracking.json to update")
     
     # 2. IDEA
     idea_parser = subparsers.add_parser("idea", help="Generate ideas from GitHub/YouTube/arXiv/Reddit/ProductHunt/IndieHackers")
@@ -150,6 +173,11 @@ async def main():
     while True:
         if args.command == "scout":
             await run_scout(args, config)
+            if cli_mode: break
+            args.command = None
+
+        elif args.command == "research":
+            await run_research(args)
             if cli_mode: break
             args.command = None
 
@@ -239,6 +267,49 @@ async def main():
             elif choice == "📋 Manage Clips (Server)":
                 print("Note: Running server blocks the CLI. Use Ctrl+C to stop.")
                 run_clipper(argparse.Namespace(start_server=True, set_project=None))
+
+async def run_research(args):
+    """Professor research pipeline: publications → overlap analysis → email generation."""
+    from src.modules.professor_scout.research_pipeline import (
+        ResearchPipeline, load_profile, print_result
+    )
+
+    # Load candidate profile
+    profile_path = getattr(args, "profile", "") or \
+        os.path.expanduser("~/@-Amir/Apply/2026-2027/context/search_profile.md")
+    candidate_profile = load_profile(profile_path)
+
+    if not candidate_profile:
+        print("⚠️  No candidate profile loaded. Results may be less targeted.")
+
+    pipeline = ResearchPipeline()
+    result = await pipeline.run(
+        professor_name=args.professor,
+        institution=getattr(args, "institution", ""),
+        email=getattr(args, "email", ""),
+        gender=getattr(args, "gender", "M"),
+        context=getattr(args, "context", ""),
+        candidate_profile=candidate_profile,
+        lang=getattr(args, "lang", "fr"),
+        since_year=getattr(args, "since_year", 2021),
+        tracking_json_path=getattr(args, "tracking", "") or None,
+        position_id=getattr(args, "position_id", "") or None,
+    )
+
+    print_result(result)
+
+    # Offer to save email draft to file
+    if result.get("email_body") and sys.stdin.isatty():
+        save = await questionary.confirm("Save email draft to file?").ask_async()
+        if save:
+            safe_name = args.professor.replace(" ", "_")
+            out_path = f"output/email_draft_{safe_name}.txt"
+            os.makedirs("output", exist_ok=True)
+            with open(out_path, "w") as f:
+                f.write(f"Subject: {result.get('email_subject', '')}\n\n")
+                f.write(result["email_body"])
+            print(f"💾 Saved to {out_path}")
+
 
 async def run_list(args, config):
     db = DatabaseManager(config.get('paths', {}).get('database', 'data/database.sqlite'))
