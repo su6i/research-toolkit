@@ -5,12 +5,13 @@ from src.modules.professor_scout.discovery.profile_builder import (
 )
 
 
-def _make_author(name, titles, source="arxiv", affil=""):
+def _make_author(name, titles, source="arxiv", affil="", abstracts=None):
     return {
         "name": name,
         "papers_count": len(titles),
         "affiliation": affil,
         "paper_titles": titles,
+        "paper_abstracts": abstracts or [""] * len(titles),
         "years": [2023] * len(titles),
         "source": source,
     }
@@ -73,3 +74,18 @@ def test_filter_respects_top_n():
     merged = {str(i): {**_make_author(f"Author{i}", [f"p{j}" for j in range(i+2)]), "sources": ["arxiv"]} for i in range(20)}
     candidates = filter_authors(merged, min_papers=1, top_n=5)
     assert len(candidates) == 5
+
+
+def test_merge_preserves_abstracts():
+    """Abstracts from ArXiv should survive merge and deduplication."""
+    arxiv = {"jean dupont": _make_author(
+        "Jean Dupont", ["Paper A", "Paper B"], "arxiv",
+        abstracts=["Abstract of A", "Abstract of B"]
+    )}
+    dblp = {"jean dupont": _make_author(
+        "Jean Dupont", ["Paper C"], "dblp", abstracts=[""]
+    )}
+    merged = merge_author_maps(arxiv, dblp)
+    entry = merged["jean dupont"]
+    assert "Abstract of A" in entry["paper_abstracts"]
+    assert len(entry["paper_abstracts"]) == len(entry["paper_titles"])

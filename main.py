@@ -205,7 +205,26 @@ async def main():
     query_parser.add_argument("--trending", action="store_true",
                               help="Fetch platform trending instead of searching by term")
 
-    # 6. LIST
+    # 6. BATCH — run research on multiple professors from YAML
+    batch_parser = subparsers.add_parser(
+        "batch",
+        help="Run research pipeline on a list of professors from a YAML file"
+    )
+    batch_parser.add_argument("yaml_file", help="Path to batch YAML file (see docs for format)")
+    batch_parser.add_argument("--concurrency", type=int, default=3,
+                              help="Max parallel research runs (default: 3)")
+    batch_parser.add_argument("--output-dir", default="output",
+                              help="Directory for email drafts (default: output/)")
+    batch_parser.add_argument("--save", default="",
+                              help="Override path for comparison table (default: batch_results_DATE.md)")
+
+    # 7. RG-LOGIN — interactive ResearchGate login to persist session
+    rg_login_parser = subparsers.add_parser(
+        "rg-login",
+        help="Open browser to log in to ResearchGate (saves session for future scraping)"
+    )
+
+    # 8. LIST
     list_parser = subparsers.add_parser("list", help="List professors and paper counts in DB")
     list_parser.add_argument("--details", "-d", action="store_true", help="Show paper titles for each professor")
     
@@ -253,6 +272,20 @@ async def main():
 
         elif args.command == "clipper":
             run_clipper(args)
+            if cli_mode: break
+            args.command = None
+
+        elif args.command == "batch":
+            await run_batch(args)
+            if cli_mode: break
+            args.command = None
+
+        elif args.command == "rg-login":
+            ok = await ResearchGateScraper.interactive_login()
+            if ok:
+                print("✅ Login successful. Session saved.")
+            else:
+                print("❌ Login failed or cancelled.")
             if cli_mode: break
             args.command = None
 
@@ -685,6 +718,62 @@ def _write_discover_xlsx(result: dict, path: str):
         ws.column_dimensions[col].width = width
 
     wb.save(path)
+
+
+async def run_batch(args):
+    """Batch research: run pipeline on multiple professors from a YAML file."""
+    from src.modules.professor_scout.batch_pipeline import (
+        BatchPipeline, load_batch_yaml, write_comparison_table,
+    )
+    from datetime import date
+
+    yaml_path = os.path.expanduser(args.yaml_file)
+    if not os.path.exists(yaml_path):
+        print(f"❌ YAML file not found: {yaml_path}")
+        return
+
+    print(f"📂 Loading batch config: {yaml_path}")
+    config_data = load_batch_yaml(yaml_path)
+
+    professors = config_data.get("professors", [])
+    if not professors:
+        print("❌ No professors listed in YAML. Add a 'professors:' key.")
+        return
+
+    candidate_profile = config_data.get("candidate_profile", "")
+    profile_path = config_data.get("candidate_profile_path", "") or \
+        os.getenv("CANDIDATE_PROFILE_PATH", "")
+    if profile_path and not candidate_profile:
+        from src.modules.professor_scout.research_pipeline import load_profile
+        candidate_profile = load_profile(profile_path)
+
+    lang = config_data.get("lang", "fr")
+    since_year = config_data.get("since_year", 2021)
+    concurrency = getattr(args, "concurrency", None) or config_data.get("concurrency", 3)
+    output_dir = getattr(args, "output_dir", "output")
+    candidate_story = config_data.get("candidate_story", "")
+
+    print(f"   {len(professors)} professors | lang={lang} | since={since_year} | concurrency={concurrency}")
+
+    pipeline = BatchPipeline(concurrency=concurrency)
+    results = await pipeline.run(
+        professors=professors,
+        candidate_profile=candidate_profile,
+        candidate_story=candidate_story,
+        lang=lang,
+        since_year=since_year,
+        output_dir=output_dir,
+    )
+
+    save_path = getattr(args, "save", "") or \
+        os.path.join(os.getcwd(), f"batch_results_{date.today().strftime('%Y%m%d')}.md")
+    write_comparison_table(results, save_path)
+
+    ok = sum(1 for r in results if not r.get("error"))
+    fail = len(results) - ok
+    print(f"\n✅ Batch complete: {ok} succeeded, {fail} failed")
+    print(f"📊 Table: {save_path}")
+    print(f"📧 Drafts in: {output_dir}/")
 
 
 async def run_list(args, config):

@@ -31,9 +31,10 @@ RANK_PROMPT = """\
 
 ## Task:
 For each researcher, assign a relevance score 0.0–1.0 as a potential PhD supervisor, considering:
-- Direct research overlap with candidate's direction
+- Direct research overlap with candidate's direction (use abstract snippets if provided)
 - Recency and quality of topic-relevant papers (conference > preprint)
 - Institutional credibility (infer from affiliation if available)
+- Concrete research synergy: can the candidate's background contribute to the researcher's open problems?
 
 Return a JSON array sorted by score descending:
 [
@@ -41,7 +42,7 @@ Return a JSON array sorted by score descending:
     "name": "exact name as provided",
     "affiliation": "as provided or empty",
     "score": 0.0,
-    "why": "1 sentence — what makes them relevant or not"
+    "why": "1 sentence — specific overlap or reason for score"
   }}
 ]
 Only include researchers with score >= 0.3."""
@@ -52,7 +53,7 @@ def merge_author_maps(
 ) -> Dict[str, Dict]:
     """
     Merge multiple author maps (from different sources). Combines paper_titles,
-    keeps best affiliation, sums paper counts.
+    keeps best affiliation, sums paper counts, preserves abstracts from ArXiv.
     """
     merged: Dict[str, Dict] = {}
 
@@ -64,6 +65,7 @@ def merge_author_maps(
                     "papers_count": 0,
                     "affiliation": "",
                     "paper_titles": [],
+                    "paper_abstracts": [],
                     "years": [],
                     "sources": set(),
                 }
@@ -72,20 +74,29 @@ def merge_author_maps(
             if entry.get("affiliation") and not m["affiliation"]:
                 m["affiliation"] = entry["affiliation"]
             m["paper_titles"].extend(entry.get("paper_titles", []))
+            m["paper_abstracts"].extend(entry.get("paper_abstracts", []))
             m["years"].extend(entry.get("years", []))
             m["sources"].add(entry.get("source", "unknown"))
 
     # Deduplicate paper titles per author and convert set to list
     for m in merged.values():
         seen = set()
-        deduped = []
-        for t in m["paper_titles"]:
+        deduped_titles = []
+        deduped_abstracts = []
+        titles = m["paper_titles"]
+        abstracts = m.get("paper_abstracts", [""] * len(titles))
+        # Pad abstracts if shorter than titles (from sources that don't return them)
+        if len(abstracts) < len(titles):
+            abstracts = list(abstracts) + [""] * (len(titles) - len(abstracts))
+        for t, ab in zip(titles, abstracts):
             key_t = t.lower()[:60]
             if key_t not in seen:
                 seen.add(key_t)
-                deduped.append(t)
-        m["paper_titles"] = deduped
-        m["papers_count"] = len(deduped)
+                deduped_titles.append(t)
+                deduped_abstracts.append(ab)
+        m["paper_titles"] = deduped_titles
+        m["paper_abstracts"] = deduped_abstracts
+        m["papers_count"] = len(deduped_titles)
         m["sources"] = list(m["sources"])
 
     return merged
@@ -123,13 +134,25 @@ async def rank_by_relevance(
     if ai is None:
         ai = AIHandler()
 
-    authors_block = "\n\n".join(
-        f"Name: {c['name']}\n"
-        f"Affiliation: {c['affiliation'] or 'unknown'}\n"
-        f"Papers found ({c['papers_count']}): "
-        + "; ".join(c["paper_titles"][:6])
-        for c in candidates
-    )
+    def _format_candidate(c: Dict) -> str:
+        titles = c.get("paper_titles", [])[:6]
+        abstracts = c.get("paper_abstracts", [])
+        # Pair titles with non-empty abstracts for the top papers
+        paper_lines = []
+        for i, title in enumerate(titles):
+            ab = abstracts[i] if i < len(abstracts) else ""
+            if ab:
+                paper_lines.append(f"  - {title}\n    Abstract: {ab[:180]}")
+            else:
+                paper_lines.append(f"  - {title}")
+        return (
+            f"Name: {c['name']}\n"
+            f"Affiliation: {c['affiliation'] or 'unknown'}\n"
+            f"Papers found ({c['papers_count']}):\n"
+            + "\n".join(paper_lines)
+        )
+
+    authors_block = "\n\n".join(_format_candidate(c) for c in candidates)
 
     prompt = RANK_PROMPT.format(
         profile=candidate_profile[:2500],

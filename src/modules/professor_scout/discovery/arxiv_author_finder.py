@@ -99,7 +99,7 @@ def search_by_keywords(
 def aggregate_authors(papers: List[Dict]) -> Dict[str, Dict]:
     author_map: Dict[str, Dict] = defaultdict(lambda: {
         "name": "", "papers_count": 0, "affiliation": "",
-        "paper_titles": [], "years": [], "source": "arxiv",
+        "paper_titles": [], "paper_abstracts": [], "years": [], "source": "arxiv",
     })
     for paper in papers:
         for author in paper.get("authors", []):
@@ -114,6 +114,7 @@ def aggregate_authors(papers: List[Dict]) -> Dict[str, Dict]:
             if author.get("affiliation") and not e["affiliation"]:
                 e["affiliation"] = author["affiliation"]
             e["paper_titles"].append(paper["title"])
+            e["paper_abstracts"].append(paper.get("abstract", "")[:200])
             e["years"].append(paper["year"])
     return dict(author_map)
 

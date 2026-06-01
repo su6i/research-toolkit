@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Research Clipper</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; width: 300px; padding: 16px; background: #fafafa; }
+  h1 { font-size: 14px; font-weight: 600; color: #1a1a2e; margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
+  .status-bar { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; color: #64748b; display: flex; justify-content: space-between; align-items: center; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; margin-right: 4px; }
+  .status-dot.offline { background: #ef4444; }
+  .project-badge { background: #e0f2fe; color: #0369a1; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 500; }
+  .btn { width: 100%; padding: 10px; border: none; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; transition: background 0.15s; }
+  .btn-primary { background: #2563eb; color: #fff; margin-bottom: 8px; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .btn-primary:disabled { background: #93c5fd; cursor: not-allowed; }
+  .btn-secondary { background: #f1f5f9; color: #334155; margin-bottom: 8px; }
+  .btn-secondary:hover { background: #e2e8f0; }
+  .project-row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .project-row input { flex: 1; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 12px; outline: none; }
+  .project-row input:focus { border-color: #2563eb; }
+  .project-row button { padding: 8px 12px; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 12px; cursor: pointer; }
+  .project-row button:hover { background: #e2e8f0; }
+  .toast { background: #22c55e; color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 12px; text-align: center; display: none; margin-top: 8px; }
+  .toast.error { background: #ef4444; }
+  .divider { border: none; border-top: 1px solid #e2e8f0; margin: 12px 0; }
+  .hint { font-size: 11px; color: #94a3b8; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<h1>📎 Research Clipper</h1>
+
+<div class="status-bar">
+  <span><span class="status-dot" id="dot"></span><span id="server-status">Checking...</span></span>
+  <span class="project-badge" id="active-project">—</span>
+</div>
+
+<p class="hint">Clip selected text, or the full page if nothing is selected.</p>
+
+<button class="btn btn-primary" id="clip-btn" disabled>Clip Selection / Page</button>
+
+<hr class="divider">
+
+<p class="hint">Change active project:</p>
+<div class="project-row">
+  <input type="text" id="project-input" placeholder="project name" />
+  <button id="set-project-btn">Set</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="popup.js"></script>
+</body>
+</html>
