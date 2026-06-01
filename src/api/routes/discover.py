@@ -5,6 +5,8 @@ from pathlib import Path
 
 from src.modules.professor_scout.discover_pipeline import DiscoverPipeline, ALL_SOURCES
 from src.core import search_cache
+from src.core.embedder import is_available as semantic_available
+import os
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
@@ -17,28 +19,20 @@ async def _run_pipeline(
     min_papers: int,
     profile: str,
     lang_filter: list[str] = None,
+    ranking_mode: str = "bm25",
 ) -> list:
-    """Run pipeline and return ranked candidates (empty list on error)."""
     pipeline = DiscoverPipeline()
     result = await pipeline.run(
-        keywords=keywords,
-        sources=src_list,
-        since_year=since_year,
-        min_papers=min_papers,
-        top_n=30,
-        candidate_profile=profile,
-        lang_filter=lang_filter or None,
+        keywords=keywords, sources=src_list, since_year=since_year,
+        min_papers=min_papers, top_n=30, candidate_profile=profile,
+        lang_filter=lang_filter or None, ranking_mode=ranking_mode,
     )
     ranked = result.get("ranked", [])
     if not ranked and min_papers > 1:
         result2 = await pipeline.run(
-            keywords=keywords,
-            sources=src_list,
-            since_year=since_year,
-            min_papers=1,
-            top_n=30,
-            candidate_profile=profile,
-            lang_filter=lang_filter or None,
+            keywords=keywords, sources=src_list, since_year=since_year,
+            min_papers=1, top_n=30, candidate_profile=profile,
+            lang_filter=lang_filter or None, ranking_mode=ranking_mode,
         )
         return result2.get("ranked", []), True
     return ranked, False
@@ -69,11 +63,20 @@ async def discover(
     sources: str = "all",
     lang: str = "fr",
     result_lang: str = "en,fr",
+    ranking: str = "bm25",
     profile: str = "",
     country: str = "",
     force: bool = False,
 ):
     lang_filter = [c.strip() for c in result_lang.split(",") if c.strip()] if result_lang != "any" else []
+
+    # LLM warning: check if any API key is set
+    llm_warning = None
+    if ranking == "llm":
+        has_key = bool(os.getenv("DEEPSEEK_API_KEY") or os.getenv("GEMINI_API_KEY"))
+        if not has_key:
+            llm_warning = "No API key found. Set DEEPSEEK_API_KEY or GEMINI_API_KEY in .env to use LLM ranking."
+            ranking = "bm25"
 
     ctx = {
         "active": "discover",
@@ -83,6 +86,9 @@ async def discover(
         "sources": sources,
         "lang": lang,
         "result_lang": result_lang,
+        "ranking": ranking,
+        "llm_warning": llm_warning,
+        "semantic_available": semantic_available(),
         "profile": profile,
         "country": country,
         "candidates": [],
@@ -117,7 +123,7 @@ async def discover(
                     background_tasks.add_task(_refresh_cache, keywords, src_list, since_year, profile, lang_filter)
 
         if ranked is None:
-            ranked, used_fallback = await _run_pipeline(keywords, src_list, since_year, min_papers, profile, lang_filter)
+            ranked, used_fallback = await _run_pipeline(keywords, src_list, since_year, min_papers, profile, lang_filter, ranking)
             if ranked:
                 search_cache.set(keywords, src_list, since_year, ranked)
             if used_fallback:

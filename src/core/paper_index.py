@@ -37,6 +37,13 @@ CREATE TABLE IF NOT EXISTS papers (
     indexed_at  REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS paper_embeddings (
+    paper_id  INTEGER PRIMARY KEY,
+    embedding BLOB NOT NULL,
+    model     TEXT NOT NULL,
+    FOREIGN KEY(paper_id) REFERENCES papers(id)
+);
+
 CREATE TABLE IF NOT EXISTS author_papers (
     author_key  TEXT NOT NULL,
     author_name TEXT NOT NULL,
@@ -311,6 +318,162 @@ def find_author_papers(author_name: str, since_year: int = 2020) -> Tuple[List[i
         ids = [r["paper_id"] for r in rows]
         affil = next((r["affiliation"] for r in rows if r["affiliation"]), "")
         return ids, affil
+
+
+def embed_unindexed_papers(batch_size: int = 128) -> int:
+    """
+    Generate and store embeddings for papers that don't have one yet.
+    Call after index_papers() to keep embeddings up to date.
+    Returns count of newly embedded papers.
+    """
+    from src.core.embedder import embed, to_bytes, MODEL_NAME
+
+    with _conn() as con:
+        rows = con.execute(
+            """SELECT p.id, p.title, p.abstract FROM papers p
+               LEFT JOIN paper_embeddings pe ON pe.paper_id = p.id
+               WHERE pe.paper_id IS NULL LIMIT 500"""
+        ).fetchall()
+
+    if not rows:
+        return 0
+
+    ids   = [r["id"] for r in rows]
+    texts = [f"{r['title']}. {r['abstract']}" for r in rows]
+    vecs  = embed(texts, batch_size=batch_size)
+
+    with _conn() as con:
+        for pid, vec in zip(ids, vecs):
+            con.execute(
+                "INSERT OR REPLACE INTO paper_embeddings (paper_id, embedding, model) VALUES (?,?,?)",
+                (pid, to_bytes(vec), MODEL_NAME),
+            )
+        con.commit()
+
+    return len(ids)
+
+
+def query_authors_semantic(
+    profile: str,
+    keywords: List[str],
+    since_year: int = 2020,
+    min_papers: int = 2,
+    top_n: int = 50,
+) -> List[Dict]:
+    """
+    Semantic discover: find authors whose papers are most similar to profile.
+    Each keyword's papers are retrieved via BM25 first, then re-ranked by
+    cosine similarity to the profile embedding.
+    """
+    from src.core.embedder import embed_one, from_bytes, cosine_similarity
+
+    query_text = f"{profile} {' '.join(keywords)}".strip() or " ".join(keywords)
+    query_vec = embed_one(query_text)
+
+    with _conn() as con:
+        # Get candidate papers via BM25 (fast pre-filter)
+        candidate_ids: List[int] = []
+        for kw in keywords:
+            try:
+                rows = con.execute(
+                    """SELECT p.id FROM papers_fts
+                       JOIN papers p ON p.id = papers_fts.rowid
+                       WHERE papers_fts MATCH ? AND p.year >= ?
+                       LIMIT 500""",
+                    (kw, since_year),
+                ).fetchall()
+                candidate_ids.extend(r["id"] for r in rows)
+            except sqlite3.OperationalError:
+                pass
+
+        if not candidate_ids:
+            return []
+
+        # Fetch embeddings for candidates
+        placeholders = ",".join("?" * len(candidate_ids))
+        emb_rows = con.execute(
+            f"""SELECT pe.paper_id, pe.embedding
+                FROM paper_embeddings pe
+                WHERE pe.paper_id IN ({placeholders})""",
+            candidate_ids,
+        ).fetchall()
+
+        if not emb_rows:
+            return []
+
+        # Compute cosine similarity for each paper
+        paper_scores: Dict[int, float] = {}
+        for row in emb_rows:
+            vec = from_bytes(row["embedding"])
+            paper_scores[row["paper_id"]] = cosine_similarity(query_vec, vec)
+
+        # Aggregate scores per author
+        author_data: Dict[str, Dict] = {}
+        for pid, sim in paper_scores.items():
+            authors = con.execute(
+                "SELECT author_key, author_name, affiliation FROM author_papers WHERE paper_id=?",
+                (pid,),
+            ).fetchall()
+            title_row = con.execute("SELECT title, year, source FROM papers WHERE id=?", (pid,)).fetchone()
+            for a in authors:
+                key = a["author_key"]
+                if key not in author_data:
+                    author_data[key] = {
+                        "name": a["author_name"],
+                        "affiliation": a["affiliation"] or "",
+                        "papers_count": 0,
+                        "score_total": 0.0,
+                        "paper_titles": [],
+                        "sources": set(),
+                    }
+                e = author_data[key]
+                e["papers_count"] += 1
+                e["score_total"] += sim
+                if title_row:
+                    e["paper_titles"].append(title_row["title"])
+                    e["sources"].add(title_row["source"] or "")
+                if a["affiliation"] and not e["affiliation"]:
+                    e["affiliation"] = a["affiliation"]
+
+    candidates = [
+        {
+            **v,
+            "sources": list(v["sources"]),
+            "score": round(v["score_total"] / max(v["papers_count"], 1), 4),
+            "why": f"Semantic similarity {v['score_total']/max(v['papers_count'],1):.2f}",
+            "bm25_total": 0.0,
+        }
+        for v in author_data.values()
+        if v["papers_count"] >= min_papers
+    ]
+    candidates.sort(key=lambda x: x["score"], reverse=True)
+    return candidates[:top_n]
+
+
+def score_papers_semantic(paper_ids: List[int], profile: str, top_k: int = 5) -> List[int]:
+    """
+    Return top_k paper IDs most semantically similar to profile.
+    Used in research pipeline as alternative to BM25 paper selection.
+    """
+    if not paper_ids or not profile:
+        return paper_ids[:top_k]
+
+    from src.core.embedder import embed_one, from_bytes, cosine_similarity
+    query_vec = embed_one(profile)
+
+    with _conn() as con:
+        placeholders = ",".join("?" * len(paper_ids))
+        rows = con.execute(
+            f"SELECT paper_id, embedding FROM paper_embeddings WHERE paper_id IN ({placeholders})",
+            paper_ids,
+        ).fetchall()
+
+    if not rows:
+        return paper_ids[:top_k]
+
+    scored = [(r["paper_id"], cosine_similarity(query_vec, from_bytes(r["embedding"]))) for r in rows]
+    scored.sort(key=lambda x: x[1], reverse=True)
+    return [pid for pid, _ in scored[:top_k]]
 
 
 def paper_count() -> Dict:

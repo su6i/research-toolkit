@@ -94,6 +94,37 @@ def _bm25_rank(candidates: List[Dict], profile: str, keywords: List[str]) -> Lis
     return sorted(scored, key=lambda x: (x["score"], x.get("papers_count", 0)), reverse=True)
 
 
+def _semantic_rank(candidates: List[Dict], profile: str) -> List[Dict]:
+    """Re-rank candidates by semantic similarity of their papers to the profile."""
+    from src.core.embedder import embed_one
+    from src.core import paper_index as _pi
+
+    query_vec = embed_one(profile)
+    scored = []
+    for c in candidates:
+        ids, _ = _pi.find_author_papers(c.get("name", ""))
+        if ids:
+            top_ids = _pi.score_papers_semantic(ids, profile, top_k=5)
+            papers = _pi.get_papers_by_ids(top_ids)
+            # Average embedding similarity as score
+            from src.core.embedder import from_bytes, cosine_similarity
+            import sqlite3, os
+            score = 0.0
+            with _pi._conn() as con:
+                ph = ",".join("?" * len(top_ids))
+                rows = con.execute(
+                    f"SELECT embedding FROM paper_embeddings WHERE paper_id IN ({ph})", top_ids
+                ).fetchall()
+                if rows:
+                    score = sum(cosine_similarity(query_vec, from_bytes(r["embedding"])) for r in rows) / len(rows)
+            why = f"Semantic similarity {score:.3f} across {len(top_ids)} papers"
+        else:
+            score = 0.0
+            why = "Not in embedding index yet"
+        scored.append({**c, "score": round(score, 4), "why": why})
+    return sorted(scored, key=lambda x: x["score"], reverse=True)
+
+
 async def _refresh_index(keywords, sources, since_year, lang_filter):
     """Background task: fetch fresh papers and add to index (silent)."""
     try:
@@ -171,6 +202,7 @@ class DiscoverPipeline:
         candidate_profile: str = "",
         categories: Optional[List[str]] = None,
         lang_filter: Optional[List[str]] = None,
+        ranking_mode: str = "bm25",   # "bm25" | "semantic" | "llm"
     ) -> Dict:
         if sources is None or "all" in sources:
             sources = list(ALL_SOURCES)
@@ -179,26 +211,42 @@ class DiscoverPipeline:
             if springer_available():
                 sources.append("springer")
 
-        # ── Step 0: Query local FTS index first (zero API calls, zero LLM) ──────
-        indexed_candidates = paper_index.query_authors(
-            keywords, since_year=since_year, min_papers=min_papers, top_n=top_n * 3,
-            lang_filter=lang_filter,
-        )
+        # ── Step 0: Query local index first (zero API, zero LLM) ────────────────
         index_stats = paper_index.paper_count()
-        print(f"   [Index] {index_stats['papers']} papers / {index_stats['authors']} authors in local index")
+        print(f"   [Index] {index_stats['papers']} papers / {index_stats['authors']} authors — mode={ranking_mode}")
 
-        if indexed_candidates:
-            print(f"   [Index] {len(indexed_candidates)} candidates from local index — skipping API calls")
-            ranked = _bm25_rank(indexed_candidates, candidate_profile, keywords)
-            # Fire background API refresh to keep index fresh
-            asyncio.ensure_future(_refresh_index(keywords, sources, since_year, lang_filter))
-            return {
-                "keywords": keywords,
-                "papers_found": {"index": index_stats["papers"]},
-                "authors_found": len(indexed_candidates),
-                "ranked": ranked[:top_n],
-                "from_index": True,
-            }
+        if index_stats["papers"] > 0:
+            if ranking_mode == "semantic" and paper_index.embed_unindexed_papers() >= 0:
+                indexed_candidates = paper_index.query_authors_semantic(
+                    candidate_profile, keywords, since_year=since_year,
+                    min_papers=min_papers, top_n=top_n * 3,
+                )
+                rank_label = "semantic"
+            else:
+                indexed_candidates = paper_index.query_authors(
+                    keywords, since_year=since_year, min_papers=min_papers,
+                    top_n=top_n * 3, lang_filter=lang_filter,
+                )
+                rank_label = "bm25"
+
+            if indexed_candidates:
+                print(f"   [Index] {len(indexed_candidates)} candidates ({rank_label}) — skipping API calls")
+                if ranking_mode == "llm" and candidate_profile:
+                    print(f"   [LLM] Scoring with LLM...")
+                    ranked = await rank_by_relevance(indexed_candidates, keywords, candidate_profile, ai=self.ai)
+                elif ranking_mode == "semantic":
+                    ranked = indexed_candidates  # already scored by cosine
+                else:
+                    ranked = _bm25_rank(indexed_candidates, candidate_profile, keywords)
+                asyncio.ensure_future(_refresh_index(keywords, sources, since_year, lang_filter))
+                return {
+                    "keywords": keywords,
+                    "papers_found": {"index": index_stats["papers"]},
+                    "authors_found": len(indexed_candidates),
+                    "ranked": ranked[:top_n],
+                    "from_index": True,
+                    "ranking_mode": ranking_mode,
+                }
 
         # ── Step 1: API calls (index empty or cold start) ────────────────────────
         _src_fns = self._build_source_fns(sources, since_year, lang_filter)
@@ -261,8 +309,20 @@ class DiscoverPipeline:
                 "note": "No candidates passed the min_papers filter. Try --min-papers 1.",
             }
 
-        print(f"   Scoring with BM25 (no LLM)...")
-        ranked = _bm25_rank(candidates, candidate_profile, keywords)
+        # Embed newly indexed papers in background
+        asyncio.ensure_future(asyncio.get_event_loop().run_in_executor(
+            None, paper_index.embed_unindexed_papers
+        ))
+
+        if ranking_mode == "llm" and candidate_profile:
+            print(f"   [LLM] Scoring with LLM...")
+            ranked = await rank_by_relevance(candidates, keywords, candidate_profile, ai=self.ai)
+        elif ranking_mode == "semantic" and candidate_profile:
+            print(f"   [Semantic] Re-ranking with embeddings...")
+            ranked = _semantic_rank(candidates, candidate_profile)
+        else:
+            print(f"   [BM25] Ranking by paper count + BM25...")
+            ranked = _bm25_rank(candidates, candidate_profile, keywords)
 
         return {
             "keywords": keywords,
@@ -270,4 +330,5 @@ class DiscoverPipeline:
             "authors_found": len(merged),
             "ranked": ranked[:top_n],
             "from_index": False,
+            "ranking_mode": ranking_mode,
         }
