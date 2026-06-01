@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Research Toolkit{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script>MathJax = { tex: { inlineMath: [['$','$']] }, options: { skipHtmlTags: ['script','style'] } };</script>
+  <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+</head>
+<body>
+<nav>
+  <a class="brand" href="/">🔬 Research Toolkit</a>
+  <a href="/discover" {% if active == 'discover' %}class="active"{% endif %}>Discover</a>
+  <a href="/research" {% if active == 'research' %}class="active"{% endif %}>Research</a>
+  <a href="/batch"    {% if active == 'batch'    %}class="active"{% endif %}>Batch</a>
+  <a href="/clips"    {% if active == 'clips'    %}class="active"{% endif %}>Clips</a>
+</nav>
+{% block content %}{% endblock %}
+
+<script>
+// Persist CV profile across all pages via localStorage
+const PROFILE_KEY = 'rt_cv_profile';
+
+function saveProfile(text) {
+  if (text && text.trim()) localStorage.setItem(PROFILE_KEY, text.trim());
+}
+
+function loadProfile() {
+  return localStorage.getItem(PROFILE_KEY) || '';
+}
+
+// On page load: fill any empty profile input with saved profile
+window.addEventListener('DOMContentLoaded', () => {
+  const saved = loadProfile();
+  if (!saved) return;
+  ['profile-input', 'profile'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = saved;
+  });
+});
+
+// Override uploadCV functions to also save to localStorage
+const _origSave = window.saveProfile;
+</script>
+</body>
+</html>

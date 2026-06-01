@@ -20,10 +20,12 @@ from typing import Dict, Optional
 
 from src.modules.professor_scout.scraper.dblp_scraper import (
     fetch_publications as dblp_fetch,
+    fetch_publications_async as dblp_fetch_async,
     format_paper as dblp_format,
 )
 from src.modules.professor_scout.scraper.arxiv_scraper import (
     fetch_publications as arxiv_fetch,
+    fetch_publications_async as arxiv_fetch_async,
     format_paper as arxiv_format,
 )
 from src.modules.professor_scout.scraper.web_search_scraper import (
@@ -69,8 +71,8 @@ class ResearchPipeline:
           - papers: all fetched papers
         """
         print(f"\n🔍 Step 1 — Collecting publications for {professor_name}...")
-        dblp_papers = dblp_fetch(professor_name, since_year=since_year)
-        arxiv_papers = arxiv_fetch(professor_name, since_year=since_year)
+        dblp_papers = await dblp_fetch_async(professor_name, since_year=since_year)
+        arxiv_papers = await arxiv_fetch_async(professor_name, since_year=since_year)
 
         # Merge and deduplicate by title
         seen = set()

@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}Discover — Research Toolkit{% endblock %}
+{% block content %}
+<div class="page">
+
+  <div class="card">
+    <h2>Search Parameters</h2>
+    <form method="get" action="/discover">
+      <div class="form-grid">
+        <div class="form-full">
+          <label>Keywords <span style="font-weight:400;color:#94a3b8">— separate with commas</span></label>
+          <input type="text" name="q" value="{{ query }}" placeholder="e.g. reinforcement learning, financial markets" required>
+          <div style="font-size:.75rem;color:#94a3b8;margin-top:.3rem">
+            💡 Use commas to separate topics. Each term is searched independently. Example: <em>multi-agent, reinforcement learning</em>
+          </div>
+        </div>
+        <div>
+          <label>Min papers</label>
+          <input type="number" name="min_papers" value="{{ min_papers }}" min="1" max="50">
+        </div>
+        <div>
+          <label>Since year</label>
+          <input type="number" name="since_year" value="{{ since_year }}" min="2010" max="2026">
+        </div>
+        <div>
+          <label>Sources</label>
+          <select name="sources">
+            <option value="all" {% if sources == 'all' %}selected{% endif %}>All (ArXiv + DBLP)</option>
+            <option value="arxiv" {% if sources == 'arxiv' %}selected{% endif %}>ArXiv only</option>
+            <option value="dblp"  {% if sources == 'dblp'  %}selected{% endif %}>DBLP only</option>
+          </select>
+        </div>
+        <div class="form-full">
+          <label>Country / Institution filter <span style="font-weight:400;color:#94a3b8">— optional, filters results by affiliation</span></label>
+          <input type="text" name="country" value="{{ country }}" placeholder="e.g. France, INRIA, Sorbonne, Germany">
+          <div style="font-size:.75rem;color:#94a3b8;margin-top:.3rem">
+            ⚠️ Only filters professors with known affiliation. Try adding institution name to keywords too for better coverage.
+          </div>
+        </div>
+        <div>
+          <label>Language</label>
+          <select name="lang">
+            <option value="fr" {% if lang == 'fr' %}selected{% endif %}>French</option>
+            <option value="en" {% if lang == 'en' %}selected{% endif %}>English</option>
+          </select>
+        </div>
+        <div class="form-full">
+          <label>Your research profile <span style="font-weight:400;color:#94a3b8">(used for scoring)</span></label>
+          <div style="display:flex;gap:.5rem;align-items:flex-start">
+            <input type="text" name="profile" id="profile-input" value="{{ profile }}" placeholder="e.g. AI, NLP, data science — Master's in Computer Science" style="flex:1">
+            <label style="cursor:pointer;white-space:nowrap" class="btn btn-outline btn-sm" title="Upload CV PDF to auto-fill">
+              📄 Upload CV
+              <input type="file" accept=".pdf" id="cv-upload" style="display:none" onchange="uploadCV(this)">
+            </label>
+          </div>
+          <div id="cv-status" style="font-size:.75rem;color:#64748b;margin-top:.3rem"></div>
+        </div>
+      </div>
+      <div class="flex-end mt2">
+        <button type="submit" class="btn" id="search-btn">
+          {% if loading %}<span class="spinner"></span>{% endif %}
+          Search
+        </button>
+      </div>
+    </form>
+  </div>
+
+  {% if error %}
+    <div class="alert alert-error">{{ error }}</div>
+  {% endif %}
+
+  {% if country_warning %}
+    <div class="alert alert-info">🔍 {{ country_warning }}</div>
+  {% endif %}
+  {% if info %}
+    <div class="alert alert-info">ℹ️ {{ info }}</div>
+  {% endif %}
+
+  {% if candidates %}
+  <div class="results-header">
+    <span>{{ candidates|length }} researchers found for <strong>{{ query }}</strong>{% if country %} · filtered by <strong>{{ country }}</strong>{% endif %}</span>
+  </div>
+
+  {% for c in candidates %}
+  <div class="prof-card">
+    <div class="score-badge">
+      {{ "%.0f"|format(c.score * 100) }}
+      <span>/ 100</span>
+    </div>
+    <div class="prof-info">
+      <h3>{{ c.name }}</h3>
+      {% if c.affiliation %}<div class="affil">🏛 {{ c.affiliation }}</div>{% endif %}
+      {% if c.why %}<div class="why">{{ c.why }}</div>{% endif %}
+      <div class="papers">
+        {% for t in c.paper_titles[:4] %}
+          <span class="paper-tag">{{ t[:60] }}{% if t|length > 60 %}…{% endif %}</span>
+        {% endfor %}
+      </div>
+      <div class="sources">{{ c.papers_count }} papers · {{ c.sources|join(', ') }}</div>
+    </div>
+    <div>
+      <a class="btn btn-sm" href="/research?name={{ c.name|urlencode }}&institution={{ (c.affiliation or country)|urlencode }}&lang={{ lang }}&profile={{ profile|urlencode }}&keywords={{ query|urlencode }}">
+        Research →
+      </a>
+    </div>
+  </div>
+  {% endfor %}
+
+  {% elif query and not loading %}
+    <div class="alert alert-info">No results found. Try broader keywords or different sources.</div>
+  {% endif %}
+
+</div>
+
+<script>
+async function uploadCV(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const status = document.getElementById('cv-status');
+  status.textContent = '⏳ Extracting text from CV…';
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const r = await fetch('/api/cv/extract', { method: 'POST', body: fd });
+    const data = await r.json();
+    if (r.ok) {
+      document.getElementById('profile-input').value = data.text;
+      saveProfile(data.text);
+      status.textContent = '✅ CV loaded (' + data.text.length + ' chars) — saved for all pages';
+      status.style.color = '#16a34a';
+    } else {
+      status.textContent = '❌ ' + (data.detail || 'Error');
+    }
+  } catch(e) {
+    status.textContent = '❌ Upload failed';
+  }
+}
+</script>
+{% endblock %}

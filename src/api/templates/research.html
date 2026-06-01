@@ -1,0 +1,221 @@
+{% extends "base.html" %}
+{% block title %}Research — Research Toolkit{% endblock %}
+{% block content %}
+<div class="page">
+
+  <div class="card">
+    <h2>Research a Professor</h2>
+    <form id="research-form">
+      <div class="form-grid">
+        <div>
+          <label>Name *</label>
+          <input type="text" id="name" value="{{ name }}" placeholder="e.g. Jean Dupont" required>
+        </div>
+        <div>
+          <label>Institution</label>
+          <input type="text" id="institution" value="{{ institution }}" placeholder="e.g. Université Paris Cité">
+        </div>
+        <div>
+          <label>Email (optional)</label>
+          <input type="text" id="email" placeholder="professor@univ.fr">
+        </div>
+        <div>
+          <label>Gender</label>
+          <select id="gender">
+            <option value="M">M — Monsieur</option>
+            <option value="F">F — Madame</option>
+          </select>
+        </div>
+        <div>
+          <label>Language</label>
+          <select id="lang">
+            <option value="fr" {% if lang == 'fr' %}selected{% endif %}>French</option>
+            <option value="en" {% if lang == 'en' %}selected{% endif %}>English</option>
+          </select>
+        </div>
+        {% if keywords %}
+        <div class="form-full">
+          <div class="alert alert-info" style="margin:0">
+            🔍 From Discover: <strong>{{ keywords }}</strong>
+            — profile and keywords passed automatically
+          </div>
+        </div>
+        {% endif %}
+        <div class="form-full">
+          <label>Candidate profile</label>
+          <div style="display:flex;gap:.5rem;align-items:center">
+            <input type="text" id="profile" value="{{ profile }}" placeholder="AI, NLP, data science background" style="flex:1">
+            <label style="cursor:pointer;white-space:nowrap" class="btn btn-outline btn-sm">
+              📄 Upload CV
+              <input type="file" accept=".pdf" style="display:none" onchange="uploadCVResearch(this)">
+            </label>
+          </div>
+          <div id="cv-status-r" style="font-size:.75rem;color:#64748b;margin-top:.3rem"></div>
+        </div>
+      </div>
+      <div class="flex-end mt2">
+        <button type="submit" class="btn" id="run-btn">Run Research</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Progress -->
+  <div id="progress-section" class="card hidden">
+    <h2><span class="spinner"></span> Researching…</h2>
+    <div class="progress-wrap">
+      <div class="progress-bar-bg"><div class="progress-bar" id="pbar" style="width:0%"></div></div>
+    </div>
+    <div class="progress-log" id="plog"></div>
+  </div>
+
+  <!-- Result -->
+  <div id="result-section" class="hidden">
+    <div class="card">
+      <h2>📊 Papers Found</h2>
+      <div id="papers-list"></div>
+    </div>
+    <div class="card">
+      <h2>✉️ Email Draft</h2>
+      <div class="draft-box">
+        <textarea id="draft-text" readonly></textarea>
+        <button class="btn btn-sm copy-btn" onclick="copyDraft()">Copy</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="error-section" class="alert alert-error hidden"></div>
+
+</div>
+
+<script>
+const form = document.getElementById('research-form');
+const progressSection = document.getElementById('progress-section');
+const resultSection = document.getElementById('result-section');
+const errorSection = document.getElementById('error-section');
+const pbar = document.getElementById('pbar');
+const plog = document.getElementById('plog');
+let evtSource = null;
+
+// Auto-run if coming from Discover with name pre-filled
+window.addEventListener('load', () => {
+  const name = document.getElementById('name').value.trim();
+  const fromDiscover = new URLSearchParams(window.location.search).get('name');
+  if (name && fromDiscover) form.dispatchEvent(new Event('submit'));
+});
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  progressSection.classList.remove('hidden');
+  resultSection.classList.add('hidden');
+  errorSection.classList.add('hidden');
+  pbar.style.width = '5%';
+  plog.textContent = '';
+
+  const params = new URLSearchParams({
+    name: document.getElementById('name').value,
+    institution: document.getElementById('institution').value,
+    email: document.getElementById('email').value,
+    gender: document.getElementById('gender').value,
+    lang: document.getElementById('lang').value,
+    profile: document.getElementById('profile').value,
+    keywords: '{{ keywords }}',
+  });
+
+  if (evtSource) evtSource.close();
+  evtSource = new EventSource(`/api/research/stream?${params}`);
+  let progress = 5;
+
+  evtSource.addEventListener('progress', e => {
+    const data = JSON.parse(e.data);
+    progress = Math.min(progress + 15, 90);
+    pbar.style.width = progress + '%';
+    plog.textContent += data.message + '\n';
+    plog.scrollTop = plog.scrollHeight;
+  });
+
+  evtSource.addEventListener('done', e => {
+    evtSource.close();
+    pbar.style.width = '100%';
+    const result = JSON.parse(e.data);
+    progressSection.classList.add('hidden');
+    showResult(result);
+  });
+
+  evtSource.addEventListener('error', e => {
+    evtSource.close();
+    progressSection.classList.add('hidden');
+    const msg = e.data ? JSON.parse(e.data).error : 'Research failed.';
+    errorSection.textContent = msg;
+    errorSection.classList.remove('hidden');
+  });
+});
+
+function showResult(result) {
+  resultSection.classList.remove('hidden');
+  const papersList = document.getElementById('papers-list');
+  const papers = result.papers || [];
+  if (papers.length) {
+    papersList.innerHTML = papers.map((p, i) => {
+      const src = (p.source || '').toLowerCase();
+      const badge = src === 'arxiv'
+        ? `<span style="background:#fef3c7;color:#92400e;font-size:.7rem;padding:.1rem .4rem;border-radius:4px;margin-left:.4rem">ArXiv</span>`
+        : src === 'dblp'
+        ? `<span style="background:#ede9fe;color:#5b21b6;font-size:.7rem;padding:.1rem .4rem;border-radius:4px;margin-left:.4rem">DBLP</span>`
+        : '';
+      const link = p.url
+        ? `<a href="${p.url}" target="_blank" style="color:#1e40af;font-weight:600;text-decoration:none;line-height:1.4">${p.title}</a>`
+        : `<strong>${p.title}</strong>`;
+      const year = p.year ? `<span style="color:#94a3b8;font-size:.75rem">${p.year}</span>` : '';
+      const abs = p.abstract
+        ? `<div style="margin-top:.4rem">
+            <div id="abs-${i}" style="color:#475569;font-size:.82rem;line-height:1.5;display:none">${p.abstract}</div>
+            <button onclick="toggleAbs(${i})" style="color:#2563eb;font-size:.75rem;background:none;border:none;cursor:pointer;padding:0;margin-top:.2rem">▶ Show abstract</button>
+           </div>`
+        : `<div style="color:#94a3b8;font-size:.75rem;margin-top:.3rem;font-style:italic">No abstract (DBLP)</div>`;
+      return `<div style="padding:.7rem 0;border-bottom:1px solid #f1f5f9">${link}${badge} ${year}${abs}</div>`;
+    }).join('');
+
+  } else {
+    papersList.innerHTML = '<p style="color:#64748b;font-size:.9rem">No papers found.</p>';
+  }
+  document.getElementById('draft-text').value = result.email_draft || '';
+  if (window.MathJax) MathJax.typesetPromise([papersList]);
+}
+
+function copyDraft() {
+  const t = document.getElementById('draft-text');
+  navigator.clipboard.writeText(t.value);
+}
+
+async function uploadCVResearch(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const status = document.getElementById('cv-status-r');
+  status.textContent = '⏳ Extracting…';
+  const fd = new FormData();
+  fd.append('file', file);
+  const r = await fetch('/api/cv/extract', { method: 'POST', body: fd });
+  const data = await r.json();
+  if (r.ok) {
+    document.getElementById('profile').value = data.text;
+    saveProfile(data.text);
+    status.textContent = '✅ CV loaded (' + data.text.length + ' chars) — saved for all pages';
+    status.style.color = '#16a34a';
+  } else {
+    status.textContent = '❌ ' + (data.detail || 'Error');
+  }
+}
+
+function toggleAbs(i) {
+  const el = document.getElementById('abs-' + i);
+  const btn = el.nextElementSibling;
+  if (el.style.display === 'none') {
+    el.style.display = 'block';
+    btn.textContent = '▼ Hide abstract';
+  } else {
+    el.style.display = 'none';
+    btn.textContent = '▶ Show abstract';
+  }
+}
+</script>
+{% endblock %}

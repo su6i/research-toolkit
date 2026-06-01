@@ -132,7 +132,7 @@ async def rank_by_relevance(
         return []
 
     if ai is None:
-        ai = AIHandler()
+        ai = AIHandler(preferred="deepseek")
 
     def _format_candidate(c: Dict) -> str:
         titles = c.get("paper_titles", [])[:6]

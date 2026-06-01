@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Research Toolkit{% endblock %}
+{% block content %}
+<div class="hero">
+  <h1>Find Your PhD Supervisor</h1>
+  <p>Search researchers by keywords — get ranked profiles and ready-to-send emails.</p>
+
+  <form class="search-wrap" action="/discover" method="get">
+    <input type="text" name="q" id="q" placeholder="e.g. dynamic epistemic logic, belief revision" autofocus>
+    <button type="submit">Discover →</button>
+  </form>
+
+  <div class="recent" id="recent-searches"></div>
+</div>
+
+<script>
+const q = document.getElementById('q');
+const recentDiv = document.getElementById('recent-searches');
+
+function loadRecent() {
+  const items = JSON.parse(localStorage.getItem('rt_searches') || '[]');
+  recentDiv.innerHTML = '';
+  items.slice(0, 8).forEach(term => {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = term;
+    b.onclick = () => { q.value = term; q.form.submit(); };
+    recentDiv.appendChild(b);
+  });
+}
+
+document.querySelector('form').addEventListener('submit', () => {
+  const val = q.value.trim();
+  if (!val) return;
+  const items = JSON.parse(localStorage.getItem('rt_searches') || '[]');
+  const updated = [val, ...items.filter(i => i !== val)].slice(0, 10);
+  localStorage.setItem('rt_searches', JSON.stringify(updated));
+});
+
+loadRecent();
+</script>
+{% endblock %}

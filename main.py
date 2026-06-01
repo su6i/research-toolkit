@@ -224,7 +224,12 @@ async def main():
         help="Open browser to log in to ResearchGate (saves session for future scraping)"
     )
 
-    # 8. LIST
+    # 8. SERVE
+    serve_parser = subparsers.add_parser("serve", help="Start Web UI on localhost:8765")
+    serve_parser.add_argument("--port", type=int, default=8766, help="Port (default: 8765)")
+    serve_parser.add_argument("--host", default="127.0.0.1", help="Host (default: 127.0.0.1)")
+
+    # 9. LIST
     list_parser = subparsers.add_parser("list", help="List professors and paper counts in DB")
     list_parser.add_argument("--details", "-d", action="store_true", help="Show paper titles for each professor")
     
@@ -279,6 +284,13 @@ async def main():
             await run_batch(args)
             if cli_mode: break
             args.command = None
+
+        elif args.command == "serve":
+            import uvicorn
+            from src.api.server import app
+            print(f"🌐 Research Toolkit Web UI → http://{args.host}:{args.port}")
+            uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+            break
 
         elif args.command == "rg-login":
             ok = await ResearchGateScraper.interactive_login()
@@ -1234,7 +1246,24 @@ def run_clipper(args):
 
 if __name__ == "__main__":
     if "clipper" in sys.argv and "--start-server" in sys.argv:
-        main_sync = lambda: run_clipper(argparse.Namespace(command="clipper", start_server=True, set_project=None))
-        main_sync()
+        run_clipper(argparse.Namespace(command="clipper", start_server=True, set_project=None))
+    elif "serve" in sys.argv:
+        import argparse as _ap
+        _p = _ap.ArgumentParser()
+        _p.add_argument("command")
+        _p.add_argument("--port", type=int, default=8766)
+        _p.add_argument("--host", default="127.0.0.1")
+        _args, _ = _p.parse_known_args()
+        import uvicorn
+        from src.api.server import app
+        print(f"🌐 Research Toolkit Web UI → http://{_args.host}:{_args.port}")
+        uvicorn.run(
+            "src.api.server:app",
+            host=_args.host,
+            port=_args.port,
+            reload=True,
+            reload_dirs=["src/api"],
+            log_level="warning",
+        )
     else:
         asyncio.run(main())

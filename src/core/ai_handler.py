@@ -6,11 +6,12 @@ from src.core.web_utils import WebUtils
 
 
 class AIHandler:
-    def __init__(self):
+    def __init__(self, preferred: Optional[str] = None):
         self.api_key_gemini = os.getenv("GEMINI_API_KEY")
         self.api_key_openai = os.getenv("OPENAI_API_KEY")
         self.config = ConfigLoader()
         self._exhausted_models: set = set()
+        self._preferred = preferred  # e.g. "deepseek"
 
     def get_prompt(self, key: str, **kwargs) -> str:
         prompts = self.config.get("prompts", {})
@@ -29,11 +30,14 @@ class AIHandler:
         Waterfall: Gemini Flash 2.0 → Flash Lite → DeepSeek → Gemma fallback.
         All model calls are run via asyncio.to_thread() to avoid blocking the event loop.
         """
-        for model_id, caller in [
+        _order = [
             ("gemini-flash",      self._call_gemini_flash_2_0),
             ("gemini-flash-lite", self._call_gemini_flash_lite),
             ("deepseek",          self._call_deepseek),
-        ]:
+        ]
+        if self._preferred:
+            _order.sort(key=lambda x: 0 if x[0] == self._preferred else 1)
+        for model_id, caller in _order:
             if model_id in self._exhausted_models:
                 continue
             try:
