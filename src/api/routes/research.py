@@ -32,10 +32,21 @@ async def research_page(
 
 
 def _name_from_email(email: str) -> str:
-    """aref.mahdavi@dcu.ie → Aref Mahdavi"""
+    """
+    aref.mahdavi@dcu.ie → 'Aref Mahdavi'
+    su6i@example.com    → '' (not a real name)
+    a123@univ.fr        → '' (not a real name)
+    """
     local = email.split("@")[0] if "@" in email else email
-    parts = local.replace("_", ".").replace("-", ".").split(".")
-    return " ".join(p.capitalize() for p in parts if p)
+    parts = [p for p in local.replace("_", ".").replace("-", ".").split(".") if p]
+
+    # Heuristic: real name parts are alphabetic and at least 2 chars
+    name_parts = [p.capitalize() for p in parts if p.isalpha() and len(p) >= 2]
+
+    # Need at least 2 name parts (first + last) to be confident
+    if len(name_parts) < 2:
+        return ""
+    return " ".join(name_parts)
 
 
 def _institution_from_email(email: str) -> str:
@@ -69,7 +80,7 @@ async def research_stream(
             return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
         if not resolved_name:
-            yield sse("error", {"error": "Please enter a name or email address."})
+            yield sse("error", {"error": "Please enter the professor's full name. The email address doesn't contain a recognizable name (e.g. j.smith → unclear, enter 'John Smith' instead)."})
             return
 
         try:
