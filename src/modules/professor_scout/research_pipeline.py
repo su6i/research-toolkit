@@ -26,6 +26,9 @@ from src.modules.professor_scout.scraper.arxiv_scraper import (
     fetch_publications as arxiv_fetch,
     format_paper as arxiv_format,
 )
+from src.modules.professor_scout.scraper.web_search_scraper import (
+    fetch_publications as web_fetch,
+)
 from src.modules.professor_scout.analyzer.overlap_analyzer import analyze as analyze_overlap
 from src.modules.professor_scout.generator.email_writer import (
     generate_email,
@@ -52,6 +55,7 @@ class ResearchPipeline:
         candidate_profile: str = "",
         lang: str = "fr",
         since_year: int = 2021,
+        scholar_url: str = "",
         tracking_json_path: Optional[str] = None,
         position_id: Optional[str] = None,
     ) -> Dict:
@@ -79,7 +83,15 @@ class ResearchPipeline:
         print(f"   ✅ {len(dblp_papers)} from DBLP + {len(arxiv_papers)} from ArXiv → {len(all_papers)} unique")
 
         if not all_papers:
-            print("   ⚠️  No papers found. Check the name spelling or try --since-year with an earlier date.")
+            print("   ⚠️  DBLP/ArXiv returned 0 results — falling back to web search (covers SSRN, ResearchGate, etc.)")
+            web_papers = await web_fetch(professor_name, since_year=since_year,
+                                         scholar_url=scholar_url, ai=self.ai)
+            all_papers = web_papers
+            if all_papers:
+                print(f"   ✅ {len(all_papers)} papers found via web search fallback")
+
+        if not all_papers:
+            print("   ❌ No papers found via any source. Check name spelling.")
             return {"error": "No papers found", "papers": []}
 
         print(f"\n🔗 Step 2 — Analyzing overlap with candidate profile...")
