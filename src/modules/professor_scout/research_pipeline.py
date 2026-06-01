@@ -34,6 +34,7 @@ from src.modules.professor_scout.scraper.web_search_scraper import (
 from src.modules.professor_scout.scraper.openalex_scraper import (
     fetch_publications_async as openalex_fetch_async,
 )
+from src.core import paper_index
 from src.modules.professor_scout.analyzer.overlap_analyzer import analyze as analyze_overlap
 from src.modules.professor_scout.generator.email_writer import (
     generate_email,
@@ -111,23 +112,24 @@ class ResearchPipeline:
             print("   ❌ No papers found via any source. Check name spelling.")
             return {"error": "No papers found", "papers": []}
 
-        print(f"\n🔗 Step 2 — Analyzing overlap with candidate profile...")
-        overlap = await analyze_overlap(
-            professor_name=professor_name,
-            institution=institution,
-            papers=all_papers,
-            candidate_profile=candidate_profile,
-            ai=self.ai,
-        )
+        # Index fetched papers
+        paper_index.index_papers(all_papers)
 
-        if "error" in overlap:
-            print(f"   ⚠️  Overlap analysis failed: {overlap['error']}")
-            return {"error": overlap["error"], "papers": all_papers}
+        print(f"\n🔗 Step 2 — Selecting papers to cite (BM25, no LLM)...")
+        paper_ids, _ = paper_index.find_author_papers(professor_name, since_year=since_year)
+        if paper_ids and candidate_profile:
+            top_ids = paper_index.score_papers_for_profile(paper_ids, candidate_profile, top_k=4)
+            papers_to_cite = paper_index.get_papers_by_ids(top_ids)
+        else:
+            # Fallback: most recent papers
+            papers_to_cite = sorted(all_papers, key=lambda p: p.get("year", 0), reverse=True)[:4]
 
-        papers_to_cite = overlap.get("papers_to_cite", [])
-        print(f"   ✅ {len(papers_to_cite)} papers selected for citation")
-        for p in papers_to_cite:
-            print(f"      → {p['title'][:70]} ({p.get('year', '?')})")
+        overlap = {
+            "papers_to_cite": papers_to_cite,
+            "research_gap": "",
+            "email_angle": "",
+        }
+        print(f"   ✅ {len(papers_to_cite)} papers selected via BM25")
 
         if skip_email:
             return {

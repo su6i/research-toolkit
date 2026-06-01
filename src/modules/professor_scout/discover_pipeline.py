@@ -59,8 +59,49 @@ from src.modules.professor_scout.discovery.profile_builder import (
     rank_by_relevance,
 )
 from src.core.ai_handler import AIHandler
+from src.core import paper_index
 
 ALL_SOURCES = ["arxiv", "dblp", "semantic_scholar", "openalex", "hal", "crossref", "pubmed"]
+
+
+def _bm25_rank(candidates: List[Dict], profile: str, keywords: List[str]) -> List[Dict]:
+    """
+    Score candidates using BM25 from local paper index.
+    Falls back to paper_count sort if profile is empty.
+    """
+    if not profile:
+        for c in candidates:
+            c.setdefault("score", 0.0)
+            c.setdefault("why", "Sorted by paper count")
+        return sorted(candidates, key=lambda x: x.get("papers_count", 0), reverse=True)
+
+    scored = []
+    for c in candidates:
+        paper_ids, _ = paper_index.find_author_papers(c.get("name", ""))
+        if paper_ids:
+            top_ids = paper_index.score_papers_for_profile(paper_ids, profile, top_k=5)
+            papers = paper_index.get_papers_by_ids(top_ids)
+            # BM25 score = ratio of profile-matching papers vs total
+            bm25_score = len(top_ids) / max(len(paper_ids), 1)
+            # Boost by paper count (normalized)
+            combined = round(bm25_score * 0.6 + min(c.get("papers_count", 1) / 10, 0.4), 3)
+            why = f"{len(top_ids)} papers match profile out of {len(paper_ids)}"
+        else:
+            combined = 0.0
+            why = "Not yet in local index"
+        scored.append({**c, "score": combined, "why": why})
+
+    return sorted(scored, key=lambda x: (x["score"], x.get("papers_count", 0)), reverse=True)
+
+
+async def _refresh_index(keywords, sources, since_year, lang_filter):
+    """Background task: fetch fresh papers and add to index (silent)."""
+    try:
+        pipeline = DiscoverPipeline()
+        # Force API calls by passing empty index check — call internal fetch
+        await pipeline._fetch_and_index(keywords, sources, since_year, lang_filter)
+    except Exception:
+        pass
 
 # ISO 639-1 codes → human label (for display)
 LANG_LABELS = {"en": "English", "fr": "French", "de": "German", "es": "Spanish"}
@@ -86,6 +127,40 @@ class DiscoverPipeline:
     def __init__(self, ai: AIHandler = None):
         self.ai = ai or AIHandler()
 
+    async def _fetch_and_index(self, keywords, sources, since_year, lang_filter):
+        """Fetch from all APIs and index results — used for cold start and refresh."""
+        _src_fns = self._build_source_fns(sources, since_year, lang_filter)
+        task_keys = [(src, kw) for src in _src_fns for kw in keywords]
+        task_coros = [_src_fns[src](kw) for src, kw in task_keys]
+        results = await asyncio.gather(*task_coros, return_exceptions=True)
+
+        papers_by_source: Dict[str, list] = {src: [] for src in _src_fns}
+        for (src, kw), result in zip(task_keys, results):
+            if not isinstance(result, Exception):
+                raw = result or []
+                if lang_filter and src not in ("openalex", "hal"):
+                    raw = _filter_papers_by_lang(raw, lang_filter)
+                papers_by_source[src].extend(raw)
+
+        for src, papers in papers_by_source.items():
+            if papers:
+                paper_index.index_papers(papers, source=src)
+
+        return papers_by_source
+
+    def _build_source_fns(self, sources, since_year, lang_filter):
+        fns = {}
+        if "arxiv"            in sources: fns["arxiv"]            = lambda kw: arxiv_search([kw], since_year=since_year, max_results=100)
+        if "dblp"             in sources: fns["dblp"]             = lambda kw: dblp_search([kw], since_year=since_year, max_results=100)
+        if "semantic_scholar" in sources: fns["semantic_scholar"] = lambda kw: s2_search([kw], since_year=since_year, max_results=100)
+        if "openalex"         in sources: fns["openalex"]         = lambda kw: openalex_search([kw], since_year=since_year, max_results=200, lang_filter=lang_filter)
+        if "hal"              in sources: fns["hal"]              = lambda kw: hal_search([kw], since_year=since_year, max_results=200, lang_filter=lang_filter)
+        if "crossref"         in sources: fns["crossref"]         = lambda kw: crossref_search([kw], since_year=since_year, max_results=200)
+        if "pubmed"           in sources: fns["pubmed"]           = lambda kw: pubmed_search([kw], since_year=since_year, max_results=100)
+        if "ieee"             in sources and ieee_available():     fns["ieee"]     = lambda kw: ieee_search([kw], since_year=since_year, max_results=100)
+        if "springer"         in sources and springer_available(): fns["springer"] = lambda kw: springer_search([kw], since_year=since_year, max_results=100)
+        return fns
+
     async def run(
         self,
         keywords: List[str],
@@ -104,27 +179,35 @@ class DiscoverPipeline:
             if springer_available():
                 sources.append("springer")
 
-        # Search each keyword independently — authors appearing in multiple keywords
-        # get higher paper counts and naturally rank higher (true OR with intersection boost)
-        _src_fns = {}
-        if "arxiv"            in sources: _src_fns["arxiv"]            = lambda kw: arxiv_search([kw], since_year=since_year, max_results=100, categories=categories)
-        if "dblp"             in sources: _src_fns["dblp"]             = lambda kw: dblp_search([kw], since_year=since_year, max_results=100)
-        if "semantic_scholar" in sources: _src_fns["semantic_scholar"] = lambda kw: s2_search([kw], since_year=since_year, max_results=100)
-        if "openalex"         in sources: _src_fns["openalex"]         = lambda kw: openalex_search([kw], since_year=since_year, max_results=200, lang_filter=lang_filter)
-        if "hal"              in sources: _src_fns["hal"]              = lambda kw: hal_search([kw], since_year=since_year, max_results=200, lang_filter=lang_filter)
-        if "crossref"         in sources: _src_fns["crossref"]         = lambda kw: crossref_search([kw], since_year=since_year, max_results=200)
-        if "pubmed"           in sources: _src_fns["pubmed"]           = lambda kw: pubmed_search([kw], since_year=since_year, max_results=100)
-        if "ieee"             in sources and ieee_available():     _src_fns["ieee"]     = lambda kw: ieee_search([kw], since_year=since_year, max_results=100)
-        if "springer"         in sources and springer_available(): _src_fns["springer"] = lambda kw: springer_search([kw], since_year=since_year, max_results=100)
+        # ── Step 0: Query local FTS index first (zero API calls, zero LLM) ──────
+        indexed_candidates = paper_index.query_authors(
+            keywords, since_year=since_year, min_papers=min_papers, top_n=top_n * 3,
+            lang_filter=lang_filter,
+        )
+        index_stats = paper_index.paper_count()
+        print(f"   [Index] {index_stats['papers']} papers / {index_stats['authors']} authors in local index")
 
-        # Build flat task list: (source, keyword) → coroutine
+        if indexed_candidates:
+            print(f"   [Index] {len(indexed_candidates)} candidates from local index — skipping API calls")
+            ranked = _bm25_rank(indexed_candidates, candidate_profile, keywords)
+            # Fire background API refresh to keep index fresh
+            asyncio.ensure_future(_refresh_index(keywords, sources, since_year, lang_filter))
+            return {
+                "keywords": keywords,
+                "papers_found": {"index": index_stats["papers"]},
+                "authors_found": len(indexed_candidates),
+                "ranked": ranked[:top_n],
+                "from_index": True,
+            }
+
+        # ── Step 1: API calls (index empty or cold start) ────────────────────────
+        _src_fns = self._build_source_fns(sources, since_year, lang_filter)
         task_keys = [(src, kw) for src in _src_fns for kw in keywords]
         task_coros = [_src_fns[src](kw) for src, kw in task_keys]
 
         print(f"   [Pipeline] {len(_src_fns)} sources × {len(keywords)} keywords = {len(task_keys)} parallel tasks")
         results = await asyncio.gather(*task_coros, return_exceptions=True)
 
-        # Merge per-keyword results into per-source paper lists
         papers_by_source: Dict[str, list] = {src: [] for src in _src_fns}
         for (src, kw), result in zip(task_keys, results):
             if isinstance(result, Exception):
@@ -137,6 +220,13 @@ class DiscoverPipeline:
 
         for src, papers in papers_by_source.items():
             print(f"   [{src.upper():18}] {len(papers)} papers")
+
+        # ── Index all fetched papers for future queries ──────────────────────────
+        for src, papers in papers_by_source.items():
+            if papers:
+                n = paper_index.index_papers(papers, source=src)
+                if n:
+                    print(f"   [Index] +{n} new papers from {src}")
 
         # Aggregate each source's papers into author maps
         aggregators = {
@@ -171,16 +261,13 @@ class DiscoverPipeline:
                 "note": "No candidates passed the min_papers filter. Try --min-papers 1.",
             }
 
-        if candidate_profile:
-            print(f"   Scoring top {min(len(candidates), 30)} candidates with LLM...")
-            ranked = await rank_by_relevance(candidates, keywords, candidate_profile, ai=self.ai)
-        else:
-            print("   No profile — sorting by paper count only.")
-            ranked = [{**c, "score": 0.0, "why": "No profile provided"} for c in candidates]
+        print(f"   Scoring with BM25 (no LLM)...")
+        ranked = _bm25_rank(candidates, candidate_profile, keywords)
 
         return {
             "keywords": keywords,
             "papers_found": papers_found,
             "authors_found": len(merged),
             "ranked": ranked[:top_n],
+            "from_index": False,
         }
