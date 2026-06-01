@@ -204,6 +204,7 @@ async function generateDraft() {
     document.getElementById('draft-placeholder').classList.add('hidden');
     document.getElementById('draft-box').classList.remove('hidden');
     document.getElementById('draft-text').value = data.email_draft || '(no draft)';
+    if (typeof fetchTokens === 'function') fetchTokens();
   } catch(e) {
     btn.disabled = false;
     btn.textContent = 'Generate Email Draft';
