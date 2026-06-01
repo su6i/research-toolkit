@@ -31,9 +31,26 @@ async def research_page(
     })
 
 
+def _name_from_email(email: str) -> str:
+    """aref.mahdavi@dcu.ie → Aref Mahdavi"""
+    local = email.split("@")[0] if "@" in email else email
+    parts = local.replace("_", ".").replace("-", ".").split(".")
+    return " ".join(p.capitalize() for p in parts if p)
+
+
+def _institution_from_email(email: str) -> str:
+    """dcu.ie → dcu  (used as institution hint)"""
+    if "@" not in email:
+        return ""
+    domain = email.split("@")[1].lower()
+    # Strip common TLDs to get institution abbreviation
+    parts = domain.split(".")
+    return parts[0] if parts else ""
+
+
 @router.get("/api/research/stream")
 async def research_stream(
-    name: str,
+    name: str = "",
     institution: str = "",
     email: str = "",
     gender: str = "M",
@@ -42,32 +59,40 @@ async def research_stream(
     keywords: str = "",
 ):
     """Returns papers only — no LLM call. Email is generated separately on demand."""
+
+    # Auto-fill name from email if empty
+    resolved_name = name.strip() or _name_from_email(email)
+    resolved_inst = institution.strip() or _institution_from_email(email)
+
     async def event_generator():
         def sse(event: str, data: dict) -> str:
             return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
+        if not resolved_name:
+            yield sse("error", {"error": "Please enter a name or email address."})
+            return
+
         try:
-            yield sse("progress", {"message": f"🔍 Searching papers for {name}…"})
+            yield sse("progress", {"message": f"🔍 Searching papers for {resolved_name}…"})
             await asyncio.sleep(0.1)
 
             pipeline = ResearchPipeline()
             yield sse("progress", {"message": "📚 Fetching from ArXiv, DBLP, OpenAlex…"})
 
             result = await pipeline.run(
-                professor_name=name,
-                institution=institution,
+                professor_name=resolved_name,
+                institution=resolved_inst,
                 candidate_profile=profile or "",
                 lang=lang,
                 gender=gender,
                 email=email or "",
-                skip_email=True,   # no LLM call here
+                skip_email=True,
             )
 
             papers = result.get("papers", [])
-            # Store context needed for email generation
             context = {
-                "professor_name": name,
-                "institution": institution,
+                "professor_name": resolved_name,
+                "institution": resolved_inst,
                 "gender": gender,
                 "lang": lang,
                 "profile": profile,

@@ -60,6 +60,9 @@ async def find_author_id(name: str, institution: str = "") -> Optional[str]:
                 s += 2
         return s
 
+    if not results:
+        return None
+
     scored = sorted(results, key=_score, reverse=True)
     best = scored[0]
     best_score = _score(best)
