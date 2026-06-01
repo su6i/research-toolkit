@@ -1,0 +1,24 @@
+requests
+beautifulsoup4
+python-dotenv
+PyYAML
+playwright
+fastapi
+uvicorn
+argcomplete
+questionary
+PyPDF2
+pdfminer.six
+google-genai
+openai
+edge-tts
+pydub
+duckduckgo-search
+pyperclip
+# idea_generator connectors
+aiohttp
+praw
+# Multi-Agent RAG
+chromadb
+sentence-transformers
+rank-bm25

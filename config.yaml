@@ -1,0 +1,109 @@
+professors:
+- name: Keivan Shariatmadar
+  affiliations:
+  - KU Leuven
+  - University of Example
+  orcid: 0000-0000-0000-0000
+- name: Hessam Hessami
+  affiliations: []
+  orcid: ''
+  url: https://www.researchgate.net/profile/Hessam-Hessami-2
+  email: ''
+  website: ''
+  researchgate: https://www.researchgate.net/profile/Hessam-Hessami-2
+  github: ''
+  linkedin: https://uk.linkedin.com/in/hessam-hessami-phd-6723a2b9
+prompts:
+  identity_verification: 'I am looking for a professor named "{name}" who has been
+    affiliated with: {affiliations}.
+
+    I found a profile with affiliation "{found_affiliation}" and these recent papers:
+
+    - {papers}
+
+
+    Task: verification.
+
+    Output only ''TRUE'' if this is likely the same person based on research topics
+    and name, or ''FALSE'' if it is a different person.
+
+    Be generous with affiliation changes (professors move), but strict on research
+    topic consistency.
+
+    '
+  brainstorming: 'Generate {count} modern, cutting-edge research topics based on these
+    keywords: [{keywords}].
+
+    For each topic, provide a Title and a brief 1-sentence description.
+
+    Output format: Numbered list.
+
+    '
+  details_parsing: 'Parse the following unstructured input about a professor and extract
+    key fields.
+
+    User Input: "{input_text}"
+
+    Supplementary Web Context: "{web_context}"
+
+
+    Fields to extract:
+
+    - name: (Full Name)
+
+    - affiliations: (List of universities/orgs)
+
+    - email: (If found)
+
+    - website: (Generic personal site)
+
+    - researchgate: (ResearchGate URL)
+
+    - github: (GitHub URL)
+
+    - linkedin: (LinkedIn URL)
+
+    - orcid: (ORCID ID)
+
+
+    Output format: JSON only. If a field is not found, use null or an empty list.
+
+    '
+  link_prioritization: 'Given a list of links found on a web page, prioritize which
+    ones should be visited to find more academic papers or biographical information
+    about Professor "{name}".
+
+    Links:
+
+    {links_json}
+
+
+    Output a JSON list of top 3 URLs in order of relevance.
+
+    '
+  summarization: 'Summarize this research paper in one page:
+
+    {text}
+
+    '
+sites:
+- https://www.researchgate.net/profile/Hessam-Hessami-2
+- https://www.researchgate.net
+- https://scholar.google.com
+ai:
+  fallback_order:
+  - gemini-flash-2.0
+  - gemini-flash-lite
+  - deepseek
+  - gemma-12b
+  summary_language: en
+  translation_target: fa
+tts:
+  enabled: true
+  provider: edge-tts
+  voices:
+    en: en-US-ChristopherNeural
+    fa: fa-IR-FaridNeural
+paths:
+  output_dir: output
+  database: data/database.sqlite

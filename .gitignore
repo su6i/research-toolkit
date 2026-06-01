@@ -1,0 +1,21 @@
+# Secrets
+.env
+*.env
+docs/api-keys/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Data & vectors (large binary files)
+data/vectors/
+data/*.sqlite
+data/database.sqlite
+data/ideas.sqlite
+data/auth_state.json
+
+# OS
+.DS_Store
