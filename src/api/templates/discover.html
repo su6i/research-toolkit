@@ -178,6 +178,12 @@ document.querySelectorAll('.rank-opt').forEach(label => {
   });
 });
 
+// Save profile to localStorage on submit (including empty = user cleared it)
+document.querySelector('form').addEventListener('submit', () => {
+  const profileEl = document.getElementById('profile-input');
+  if (profileEl) saveProfile(profileEl.value);
+});
+
 async function uploadCV(input) {
   const file = input.files[0];
   if (!file) return;

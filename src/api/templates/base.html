@@ -36,7 +36,11 @@
 const PROFILE_KEY = 'rt_cv_profile';
 
 function saveProfile(text) {
-  if (text && text.trim()) localStorage.setItem(PROFILE_KEY, text.trim());
+  if (text && text.trim()) {
+    localStorage.setItem(PROFILE_KEY, text.trim());
+  } else {
+    localStorage.removeItem(PROFILE_KEY);
+  }
 }
 
 function loadProfile() {

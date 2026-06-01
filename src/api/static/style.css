@@ -180,17 +180,38 @@ textarea { resize: vertical; min-height: 80px; }
 .flex-end { display: flex; justify-content: flex-end; gap: .5rem; }
 
 /* ── ranking mode toggle ── */
+#ranking-group { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+/* Hide the native radio button completely */
+.rank-opt input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+
 .rank-pill {
-  display: inline-block;
-  padding: .3rem .9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .35rem 1rem;
   border-radius: 20px;
   border: 1.5px solid #e2e8f0;
-  font-size: .85rem;
-  background: #fff;
+  font-size: .83rem;
+  font-weight: 500;
+  background: #f8fafc;
   color: #475569;
   transition: background .15s, color .15s, border-color .15s;
   user-select: none;
+  white-space: nowrap;
 }
-.rank-pill small { font-size: .72rem; opacity: .65; margin-left: .2rem; }
+.rank-pill small { font-size: .72rem; opacity: .6; }
 .rank-pill.rank-active { background: #1e40af; color: #fff; border-color: #1e40af; }
-.rank-pill.rank-active small { opacity: .8; }
+.rank-pill.rank-active small { opacity: .85; }
+.rank-opt:hover .rank-pill:not(.rank-active) { border-color: #93c5fd; background: #eff6ff; }
+
+/* ── responsive ── */
+@media (max-width: 640px) {
+  nav { padding: 0 .75rem; gap: .5rem; }
+  nav a { font-size: .8rem; }
+  .page { padding: .75rem; }
+  .card { padding: 1rem; }
+  .form-grid { grid-template-columns: 1fr; }
+  .rank-pill { font-size: .78rem; padding: .3rem .75rem; }
+  #token-counter span { font-size: .75rem; }
+}

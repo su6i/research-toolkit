@@ -118,6 +118,14 @@ async def discover(
             cached = search_cache.get(keywords, src_list, since_year)
             if cached:
                 ranked = cached["ranked"]
+                # Apply lang filter to cached results (cache may have been built without filter)
+                if lang_filter:
+                    from src.modules.professor_scout.discover_pipeline import _is_latin_title
+                    ranked = [
+                        c for c in ranked
+                        if not c.get("paper_titles") or
+                        any(_is_latin_title(t) for t in c.get("paper_titles", []))
+                    ]
                 cache_info = cached
                 if cached["is_stale"]:
                     background_tasks.add_task(_refresh_cache, keywords, src_list, since_year, profile, lang_filter)
