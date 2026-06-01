@@ -5,7 +5,7 @@ Best source for finding French academic supervisors in any discipline.
 """
 import asyncio
 from collections import defaultdict
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from src.core.http_client import fetch_json
 from src.core.logger import get_logger
@@ -29,11 +29,16 @@ async def search_by_keywords_async(
     keywords: List[str],
     since_year: int = 2022,
     max_results: int = 200,
+    lang_filter: Optional[List[str]] = None,
 ) -> List[Dict]:
     query = " ".join(f'"{kw}"' if " " in kw else kw for kw in keywords)
+    fq = f"producedDate_tdate:[{since_year}-01-01T00:00:00Z TO *]"
+    if lang_filter:
+        lang_q = " OR ".join(lang_filter)
+        fq += f" AND language_s:({lang_q})"
     params = {
         "q": query,
-        "fq": f"producedDate_tdate:[{since_year}-01-01T00:00:00Z TO *]",
+        "fq": fq,
         "fl": _FIELDS,
         "wt": "json",
         "rows": min(max_results, 200),

@@ -39,15 +39,20 @@ async def search_by_keywords_async(
     keywords: List[str],
     since_year: int = 2022,
     max_results: int = 200,
+    lang_filter: Optional[List[str]] = None,
 ) -> List[Dict]:
     """
     Search OpenAlex works by keywords.
     Returns papers with: title, year, venue, url, abstract, authors (name + affiliation + country).
+    lang_filter: e.g. ["en", "fr"] — filters at API level.
     """
     query = " ".join(keywords)
+    oa_filter = f"publication_year:>{since_year - 1}"
+    if lang_filter:
+        oa_filter += ",language:" + "|".join(lang_filter)
     params = {
         "search": query,
-        "filter": f"publication_year:>{since_year - 1}",
+        "filter": oa_filter,
         "per_page": min(max_results, 200),
         "select": _SELECT_FIELDS,
         "sort": "publication_year:desc",

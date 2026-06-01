@@ -62,6 +62,25 @@ from src.core.ai_handler import AIHandler
 
 ALL_SOURCES = ["arxiv", "dblp", "semantic_scholar", "openalex", "hal", "crossref", "pubmed"]
 
+# ISO 639-1 codes → human label (for display)
+LANG_LABELS = {"en": "English", "fr": "French", "de": "German", "es": "Spanish"}
+
+
+def _is_latin_title(title: str) -> bool:
+    """Return True if the title is predominantly Latin-script (en/fr/de/es/...)."""
+    alpha = [c for c in title if c.isalpha()]
+    if not alpha:
+        return True
+    latin = sum(1 for c in alpha if ord(c) < 0x500)
+    return latin / len(alpha) >= 0.8
+
+
+def _filter_papers_by_lang(papers: list, lang_codes: Optional[List[str]]) -> list:
+    """Post-filter paper list by Latin script when specific languages requested."""
+    if not lang_codes:
+        return papers
+    return [p for p in papers if _is_latin_title(p.get("title", ""))]
+
 
 class DiscoverPipeline:
     def __init__(self, ai: AIHandler = None):
@@ -76,6 +95,7 @@ class DiscoverPipeline:
         top_n: int = 10,
         candidate_profile: str = "",
         categories: Optional[List[str]] = None,
+        lang_filter: Optional[List[str]] = None,
     ) -> Dict:
         if sources is None or "all" in sources:
             sources = list(ALL_SOURCES)
@@ -93,9 +113,9 @@ class DiscoverPipeline:
         if "semantic_scholar" in sources:
             tasks["semantic_scholar"] = s2_search(keywords, since_year=since_year, max_results=100)
         if "openalex" in sources:
-            tasks["openalex"] = openalex_search(keywords, since_year=since_year, max_results=200)
+            tasks["openalex"] = openalex_search(keywords, since_year=since_year, max_results=200, lang_filter=lang_filter)
         if "hal" in sources:
-            tasks["hal"] = hal_search(keywords, since_year=since_year, max_results=200)
+            tasks["hal"] = hal_search(keywords, since_year=since_year, max_results=200, lang_filter=lang_filter)
         if "crossref" in sources:
             tasks["crossref"] = crossref_search(keywords, since_year=since_year, max_results=200)
         if "pubmed" in sources:
@@ -114,7 +134,11 @@ class DiscoverPipeline:
                 print(f"   [{name.upper()}] ERROR: {result}")
                 papers_by_source[name] = []
             else:
-                papers_by_source[name] = result or []
+                raw = result or []
+                # Post-filter non-API-filtered sources by Latin script
+                if lang_filter and name not in ("openalex", "hal"):
+                    raw = _filter_papers_by_lang(raw, lang_filter)
+                papers_by_source[name] = raw
                 print(f"   [{name.upper():18}] {len(papers_by_source[name])} papers")
 
         # Aggregate each source's papers into author maps

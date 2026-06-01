@@ -43,10 +43,19 @@
           </div>
         </div>
         <div>
-          <label>Language</label>
+          <label>Email language</label>
           <select name="lang">
             <option value="fr" {% if lang == 'fr' %}selected{% endif %}>French</option>
             <option value="en" {% if lang == 'en' %}selected{% endif %}>English</option>
+          </select>
+        </div>
+        <div>
+          <label>Result language <span style="font-weight:400;color:#94a3b8">— filter papers by language</span></label>
+          <select name="result_lang">
+            <option value="en,fr" {% if result_lang == 'en,fr' %}selected{% endif %}>English + French</option>
+            <option value="en"    {% if result_lang == 'en'    %}selected{% endif %}>English only</option>
+            <option value="fr"    {% if result_lang == 'fr'    %}selected{% endif %}>French only</option>
+            <option value="any"   {% if result_lang == 'any'   %}selected{% endif %}>Any language</option>
           </select>
         </div>
         <div class="form-full">

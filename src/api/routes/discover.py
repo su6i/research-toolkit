@@ -16,6 +16,7 @@ async def _run_pipeline(
     since_year: int,
     min_papers: int,
     profile: str,
+    lang_filter: list[str] = None,
 ) -> list:
     """Run pipeline and return ranked candidates (empty list on error)."""
     pipeline = DiscoverPipeline()
@@ -26,6 +27,7 @@ async def _run_pipeline(
         min_papers=min_papers,
         top_n=30,
         candidate_profile=profile,
+        lang_filter=lang_filter or None,
     )
     ranked = result.get("ranked", [])
     if not ranked and min_papers > 1:
@@ -36,15 +38,16 @@ async def _run_pipeline(
             min_papers=1,
             top_n=30,
             candidate_profile=profile,
+            lang_filter=lang_filter or None,
         )
         return result2.get("ranked", []), True
     return ranked, False
 
 
-async def _refresh_cache(keywords, src_list, since_year, profile):
+async def _refresh_cache(keywords, src_list, since_year, profile, lang_filter=None):
     """Background task: re-run pipeline and update cache silently."""
     try:
-        ranked, _ = await _run_pipeline(keywords, src_list, since_year, 2, profile)
+        ranked, _ = await _run_pipeline(keywords, src_list, since_year, 2, profile, lang_filter)
         if ranked:
             search_cache.set(keywords, src_list, since_year, ranked)
     except Exception as e:
@@ -65,10 +68,13 @@ async def discover(
     since_year: int = 2020,
     sources: str = "all",
     lang: str = "fr",
+    result_lang: str = "en,fr",
     profile: str = "",
     country: str = "",
     force: bool = False,
 ):
+    lang_filter = [c.strip() for c in result_lang.split(",") if c.strip()] if result_lang != "any" else []
+
     ctx = {
         "active": "discover",
         "query": q,
@@ -76,6 +82,7 @@ async def discover(
         "since_year": since_year,
         "sources": sources,
         "lang": lang,
+        "result_lang": result_lang,
         "profile": profile,
         "country": country,
         "candidates": [],
@@ -107,10 +114,10 @@ async def discover(
                 ranked = cached["ranked"]
                 cache_info = cached
                 if cached["is_stale"]:
-                    background_tasks.add_task(_refresh_cache, keywords, src_list, since_year, profile)
+                    background_tasks.add_task(_refresh_cache, keywords, src_list, since_year, profile, lang_filter)
 
         if ranked is None:
-            ranked, used_fallback = await _run_pipeline(keywords, src_list, since_year, min_papers, profile)
+            ranked, used_fallback = await _run_pipeline(keywords, src_list, since_year, min_papers, profile, lang_filter)
             if ranked:
                 search_cache.set(keywords, src_list, since_year, ranked)
             if used_fallback:
