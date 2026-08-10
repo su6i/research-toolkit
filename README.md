@@ -10,19 +10,28 @@ A research automation CLI with two core modules: **professor discovery** for PhD
 
 Find and research potential PhD supervisors — without knowing their names in advance.
 
+**Web UI** — Interactive search and analysis:
+```bash
+uv run python main.py serve
+```
+- FastAPI + Jinja2 interface available at `http://localhost:8766`
+- Real-time token counter & cost tracking in the navigation bar
+- Seamless integration between Discover and Research flows
+
+
 **Discover** — keyword-based author search across academic databases:
 ```bash
 uv run python main.py discover \
   --keywords "multi-agent reinforcement learning portfolio" \
-  --sources arxiv dblp \
+  --sources arxiv dblp semantic_scholar openalex springer \
   --since-year 2022 \
   --top 10 \
   --format md          # txt (default) | md | xlsx
 ```
-- Searches ArXiv and DBLP simultaneously (async, rate-limited)
+- Searches ArXiv, DBLP, Semantic Scholar, OpenAlex, and Springer simultaneously (async, rate-limited)
 - Extracts author names + affiliations from matching papers
-- Merges and deduplicates across sources
-- If `--profile` is provided: scores each candidate with LLM against your research direction
+- Merges and deduplicates across sources using SQLite FTS5 paper index
+- Ranking toggle: supports BM25, Semantic, or LLM-based scoring against your profile
 - Saves ranked output to CWD automatically
 
 **Research** — deep profile of a specific professor:

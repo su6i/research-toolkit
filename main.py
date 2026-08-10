@@ -225,8 +225,8 @@ async def main():
     )
 
     # 8. SERVE
-    serve_parser = subparsers.add_parser("serve", help="Start Web UI on localhost:8765")
-    serve_parser.add_argument("--port", type=int, default=8766, help="Port (default: 8765)")
+    serve_parser = subparsers.add_parser("serve", help="Start Web UI on localhost:8766")
+    serve_parser.add_argument("--port", type=int, default=8766, help="Port (default: 8766)")
     serve_parser.add_argument("--host", default="127.0.0.1", help="Host (default: 127.0.0.1)")
 
     # 9. LIST
