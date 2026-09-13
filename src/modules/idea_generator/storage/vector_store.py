@@ -21,6 +21,13 @@ from typing import List, Optional, Dict, Any, Tuple
 # Suppress noisy HuggingFace / sentence-transformers startup messages
 logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
 logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
+# chromadb 0.6.3 ships a posthog telemetry call whose positional-arg signature
+# no longer matches the installed posthog SDK (posthog>=3 changed capture() to
+# keyword-only args past `event`), so every run logs a caught TypeError as
+# "Failed to send telemetry event ...". Settings(anonymized_telemetry=False)
+# (set below, on PersistentClient) only opts out of data collection — it does
+# not stop the broken call from firing — so silence the specific logger too.
+logging.getLogger("chromadb.telemetry.product.posthog").setLevel(logging.CRITICAL)
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 os.environ.setdefault("TRANSFORMERS_NO_ADVISORY_WARNINGS", "1")
@@ -55,6 +62,7 @@ class VectorStore:
 
     def __init__(self, persist_dir: str = "data/vectors"):
         import chromadb
+        from chromadb.config import Settings
         from sentence_transformers import SentenceTransformer, CrossEncoder
 
         os.makedirs(persist_dir, exist_ok=True)
@@ -62,11 +70,17 @@ class VectorStore:
         self._bm25_path   = os.path.join(persist_dir, "bm25_corpus.pkl")
 
         # ChromaDB — dense/semantic search
-        self._client = chromadb.PersistentClient(path=persist_dir)
-        self._col    = self._client.get_or_create_collection(
-            name=self.COLLECTION,
-            metadata={"hnsw:space": "cosine"},
+        self._client = chromadb.PersistentClient(
+            path=persist_dir,
+            settings=Settings(anonymized_telemetry=False),
         )
+        try:
+            self._col = self._client.get_or_create_collection(
+                name=self.COLLECTION,
+                metadata={"hnsw:space": "cosine"},
+            )
+        except (KeyError, ValueError) as error:
+            self._col = self._repair_pre_06_collection_config(persist_dir, error)
 
         # Bi-encoder: multilingual (Persian + English in the same vector space)
         self._encoder = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")
@@ -76,6 +90,84 @@ class VectorStore:
 
         # BM25 corpus: {doc_id: tokenized_text}  — persisted as pickle
         self._corpus: Dict[str, List[str]] = self._load_corpus()
+
+    # ── pre-0.6 config self-repair ──────────────────────────────────────────────
+
+    def _repair_pre_06_collection_config(self, persist_dir: str, original_error: Exception):
+        """
+        chromadb <0.6 wrote collections.config_json_str = '{}'. chromadb 0.6's
+        migration path reads json_map['_type'] with no fallback, raising a bare
+        KeyError (or ValueError depending on version) out of get_or_create_collection.
+
+        Repair in place: back up the sqlite file, rewrite the offending row with a
+        valid CollectionConfigurationInternal built from the collection's REAL HNSW
+        space (read from collection_metadata — never hardcoded to cosine), then
+        retry once. Never deletes or recreates the store. If the retry still fails,
+        raises with the backup path named so the vectors can be restored by hand.
+        """
+        import shutil
+        import sqlite3
+        from datetime import datetime as _dt
+        from chromadb.api.configuration import (
+            CollectionConfigurationInternal,
+            ConfigurationParameter,
+            HNSWConfigurationInternal,
+        )
+
+        db_path = os.path.join(persist_dir, "chroma.sqlite3")
+        if not os.path.exists(db_path):
+            raise original_error
+
+        backup_path = f"{db_path}.bak-{_dt.now():%Y%m%d%H%M%S}"
+        shutil.copy2(db_path, backup_path)
+
+        conn = sqlite3.connect(db_path)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT id FROM collections WHERE name = ?", (self.COLLECTION,))
+            row = cur.fetchone()
+            if row is None:
+                raise original_error
+            collection_id = row[0]
+
+            cur.execute(
+                "SELECT str_value FROM collection_metadata WHERE collection_id = ? AND key = ?",
+                (collection_id, "hnsw:space"),
+            )
+            meta_row = cur.fetchone()
+            space = meta_row[0] if meta_row and meta_row[0] else "l2"
+
+            hnsw_config = HNSWConfigurationInternal(
+                parameters=[ConfigurationParameter(name="space", value=space)]
+            )
+            new_config = CollectionConfigurationInternal(
+                parameters=[ConfigurationParameter(name="hnsw_configuration", value=hnsw_config)]
+            )
+            cur.execute(
+                "UPDATE collections SET config_json_str = ? WHERE id = ?",
+                (new_config.to_json_str(), collection_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        logging.getLogger(__name__).warning(
+            "VectorStore: migrated pre-0.6 chromadb collection config for %r "
+            "(hnsw space=%s); backup saved to %s",
+            self.COLLECTION, space, backup_path,
+        )
+
+        try:
+            return self._client.get_or_create_collection(
+                name=self.COLLECTION,
+                metadata={"hnsw:space": space},
+            )
+        except (KeyError, ValueError) as retry_error:
+            raise RuntimeError(
+                f"VectorStore: self-repair of chromadb collection config failed on "
+                f"retry ({retry_error!r}); a pre-repair backup is at {backup_path}. "
+                f"Original error: {original_error!r}"
+            ) from retry_error
 
     # ── persistence ───────────────────────────────────────────────────────────
 
