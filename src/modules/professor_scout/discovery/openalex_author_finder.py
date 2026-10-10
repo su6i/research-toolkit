@@ -8,12 +8,13 @@ from collections import defaultdict
 from typing import Dict, List, Optional
 
 from src.core.http_client import fetch_json
+from src.core.contact import CONTACT_EMAIL as _CONTACT_EMAIL
 from src.core.logger import get_logger
 
 _log = get_logger("openalex_author_finder")
 
 OPENALEX_WORKS_API = "https://api.openalex.org/works"
-_HEADERS = {"User-Agent": "research-toolkit/1.0 (mailto:research@toolkit.local)"}
+_HEADERS = {"User-Agent": f"research-toolkit/1.0 (mailto:{_CONTACT_EMAIL})"}
 
 _SELECT_FIELDS = ",".join([
     "title",

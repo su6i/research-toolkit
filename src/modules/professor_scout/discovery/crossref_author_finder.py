@@ -9,6 +9,7 @@ from collections import defaultdict
 from typing import Dict, List
 
 from src.core.http_client import fetch_json
+from src.core.contact import CONTACT_EMAIL as _CONTACT_EMAIL
 from src.core.logger import get_logger
 
 _log = get_logger("crossref_author_finder")
@@ -31,7 +32,7 @@ async def search_by_keywords_async(
         "filter": f"from-pub-date:{since_year}",
         "rows": min(max_results, 200),
         "select": _SELECT,
-        "mailto": "research@toolkit.local",
+        "mailto": _CONTACT_EMAIL,
         "sort": "relevance",
         "order": "desc",
     }

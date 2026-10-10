@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-10-11 — fix: take the polite-pool contact from the environment
+
+### Fixed
+
+- The Crossref/OpenAlex polite-pool `mailto` was hardcoded as
+  `research@toolkit[.]local` in three modules. It now comes from
+  `RESEARCH_TOOLKIT_CONTACT_EMAIL`, with a single source of truth in
+  `src/core/contact.py` and a default in an RFC 2606 reserved domain, so no
+  committed default can ever be a real person's address.
+- Placeholder addresses in the Web UI and in the `_name_from_email` docstring
+  used real domains (`univ.fr`, and a fabricated person at a real university).
+  They now use reserved `example.com` / `example.org` domains. This also
+  unblocks `git push`: the `guard-data-leak` hook flagged all of them as
+  possible real addresses, and it was right to — a plausible address at a real
+  institution is indistinguishable from a leak.
+
+---
+
 ## [Unreleased] - 2026-08-10
 ### Added
 - **Web UI**: FastAPI+Jinja2 Web UI running on localhost:8766.

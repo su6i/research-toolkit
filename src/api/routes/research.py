@@ -33,9 +33,9 @@ async def research_page(
 
 def _name_from_email(email: str) -> str:
     """
-    aref.mahdavi@dcu.ie → 'Aref Mahdavi'
-    su6i@example.com    → '' (not a real name)
-    a123@univ.fr        → '' (not a real name)
+    first.last@example.com → 'First Last'
+    su6i@example.com       → '' (not a real name)
+    a123@example.org       → '' (not a real name)
     """
     local = email.split("@")[0] if "@" in email else email
     parts = [p for p in local.replace("_", ".").replace("-", ".").split(".") if p]
